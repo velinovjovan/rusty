@@ -119,6 +119,7 @@ interface Challenge {
     timeLimit: number;      // seconds (suggested defaults below)
     language: string;       // for display / syntax hint, e.g. "java", "pascal", "fortran"
     editableLines: number[]; // 1-based line numbers the player is expected to change (hint only)
+    hint: string;            // optional nudge the player can reveal if they're stuck
 }
 ```
 
@@ -165,23 +166,26 @@ interface Challenge {
 - **Challenge flavour**: Missing `throws` declaration, wrong cast, forgotten `import` on a single line.
 - **Reference UI**: IntelliJ IDEA 4–8, early Java Swing IDEs.
 
-### 1990s — Borland Delphi / Visual C++ 6
-- **Visual**: Windows 95/98 gray chrome (`#c0c0c0`), raised 3D borders (`inset`/`outset`), MDI-style inner window, component palette strip at top, classic Windows bitmap toolbar icons, blue title bar (`#000080`).
-- **Language**: Object Pascal (Delphi) or C
-- **Challenge flavour**: Missing `:=` assignment in Pascal, wrong pointer dereference in C, missing `begin`/`end` pair.
-- **Reference UI**: Delphi 3–6, Borland C++ Builder, Visual C++ 6.
+### 1990s — Real Projects of the Decade
+- **Visual**: two distinct skins picked per challenge, because the real projects behind this pool were built in genuinely different environments. **Unix terminal** skin (four of the five challenges): black bg, green phosphor text (`#33ff33`, distinct from the 1970s' amber), light CRT scanline, a per-challenge boot banner that types in on load (e.g. `MINIX 1.5 -- 386 AT CLONE`, `SGI IRIX -- N64 DEVKIT TOOLCHAIN`), skippable with any key/click, status bar with `vi`/`cc`-flavoured hints. **Delphi/Windows 95** skin (the Pascal challenge): gray chrome (`#c0c0c0`), raised/inset 3D borders, blue title bar (`#000080`), MDI-style window, toolbar + component-palette strip, a status bar that tracks the real cursor Ln/Col in the editor, Windows-95-message-box-styled overlay.
+- **Language**: the pool spans five real 1990s projects — C (Linux kernel 0.01's process scheduler, 1991), C (NCSA Mosaic's `<IMG SRC="...">` HTML parser, 1993), C (Super Mario 64's running-speed cap, 1996), C (early CPython's list-append reference counting), Object Pascal (WinRAR/RAR, Eugen Roshal, 1995 — the one challenge that gets the Delphi skin).
+- **Challenge flavour**: each challenge is a single, self-contained bug inspired by a real story behind that software — a flipped comparison operator that starves the Linux scheduler's highest-priority job, an off-by-one pointer offset that eats the opening quote of a parsed URL, a missing negative-speed cap that is the real mechanism behind Mario 64's "Backward Long Jump" speedrun trick, a missing `Py_INCREF` that frees a list item while it's still referenced, and a missing `:=` assignment in Object Pascal.
+- **Reference UI**: DEC/Minix-era Unix terminal session, SGI IRIX N64 devkit console, Borland Delphi 1.0 on Windows 95.
+- **Pool & implementation**: `src/challenges/90s.ts` (5 challenges) and `src/era-90s.ts` (the dual-skin IDE itself, loaded by `90s/index.html`).
 
-### 1980s — Borland Turbo Pascal / DOS BASIC
-- **Visual**: Classic Borland blue background (`#0000aa`), white/bright-yellow text, top menu bar `File Edit Run Compile Options Debug`. CRT scanline effect via CSS. Monospace only. Status bar at bottom: `F1-Help F2-Save F9-Compile`.
-- **Language**: Turbo Pascal 7 or QuickBASIC
-- **Challenge flavour**: Missing `END;` for a block, wrong `THEN`/`DO` placement, typo in a keyword (`WRTIE` instead of `WRITE`).
-- **Reference UI**: Turbo Pascal 7.0, Borland IDE 1986–1994.
+### 1980s — Real Projects of the Decade
+- **Visual**: Classic Borland-style blue background (`#0000aa`), white/bright-yellow text, top menu bar `File Edit Run Compile Options Debug`, CRT scanline effect via CSS, monospace only. A **per-challenge banner** (e.g. `MS-DOS 2.0 -- MICROSOFT C 3.0`, `TURBO PASCAL 3.0 IDE`, `CFRONT -- "C WITH CLASSES"`, `ELEKTRONIKA 60 -- TURBO PASCAL`, `4.2BSD -- ARPANET GATEWAY`) evokes the real machine/compiler behind that exercise, in the same spirit as the 1970s terminal banners. Status bar at bottom: `F1-Help F2-Save F9-Compile`.
+- **Language**: the pool spans five real 1980s projects rather than a single language — C (Windows 1.0's Win16 message loop), Pascal (Turbo Pascal), "C with Classes" (Stroustrup's pre-C++ dialect, compiled via cfront), Pascal (the original Tetris, written by Alexey Pajitnov on an Elektronika 60), C (ARPANET-era Internet checksum code, from around the January 1983 NCP→TCP/IP "flag day").
+- **Challenge flavour**: each challenge is a single, self-contained, historically real bug — a missing `DispatchMessage` call in Windows 1.0's message loop (clicks and keys never reach the window procedure), a stray `=` where Turbo Pascal needs `:=`, a "C with Classes" `Stack` constructor that never initializes `top`, an off-by-one `>` vs `>=` wall-collision check in the original Tetris, and a checksum routine that forgets to fold the carry bits back in (RFC 1071).
+- **Reference UI**: Turbo Pascal 3.0 IDE, early Microsoft C / Windows 1.0 SDK, cfront command-line compiler, DOS/Unix terminal sessions.
+- **Pool & implementation**: `src/challenges/80s.ts` (5 challenges, see `src/challenges/types.ts` for the shared `Challenge` shape). IDE implementation (`src/era-80s.ts`, loaded by `80s/index.html`) still TODO on `era/80s`.
 
 ### 1970s — Mainframe Terminal / Keypunch Era
-- **Visual**: Pure black bg, amber phosphor text (`#ffb000`), uppercase-only display, slow character-by-character "typing in" animation on load, blinking block cursor, subtle CRT scanline and vignette overlay. No mouse — keyboard only.
-- **Language**: FORTRAN 77 (strict column formatting: cols 1–5 label, col 6 continuation, cols 7–72 code) or COBOL
-- **Challenge flavour**: Code in wrong column, label missing, `GO TO` target typo, `CONTINUE` statement missing to close a `DO` loop.
-- **Reference UI**: IBM 3270 terminal, TSO/ISPF panel editor aesthetic.
+- **Visual**: Pure black bg, amber phosphor text (`#ffb000`), CRT scanline + vignette overlay, blinking timer/cursor. Boot sequence types in character-by-character on load (skippable with any key or click) and shows a **per-challenge system banner** (e.g. `UNIX V6 -- TTY33`, `TSO/ISPF LOGON APPLID(TSO)`, `ATARI VCS DEVELOPMENT TERMINAL`) evoking the real machine behind that exercise. UI chrome (banner, status bar, timer, overlay text) is uppercase-only; the code itself keeps its real-world case, since several pool languages are case-sensitive. Primary interaction is the keyboard (`Ctrl+Enter` to run), with an `EXECUTE` button for usability.
+- **Language**: the pool spans five real 1970s systems rather than a single language — PDP-11 MACRO-11 assembler (Unix V1 directory lookup), C (Apollo 11 Executive/alarm-1202 simulation), 6502 assembler (Atari 2600 sprite positioning), FORTRAN 77 (strict column formatting: cols 1–5 label, col 6 continuation, cols 7–72 code), COBOL (fixed format, col 7 indicator, Area A/Area B). FORTRAN and COBOL show a tens-column ruler above the editor.
+- **Challenge flavour**: each challenge is a single, self-contained bug (not a multi-TODO exercise) — a missing decimal point that makes MACRO-11 read a literal as octal (wrong record stride), a missing `!critical` guard that lets a core-set restart wipe an important job, a missing `SEC` before a 6502 subtract-loop (every sprite off by one pixel), an implicit-typing trap (`MEAN` silently becomes `INTEGER`), and swapped Y2K windowing constants (`1900`/`2000`).
+- **Reference UI**: IBM 3270 terminal / TSO-ISPF panel editor, DEC PDP-11 teletype session, Atari VCS cross-assembler terminal.
+- **Pool & implementation**: `src/challenges/70s.ts` (5 challenges, see `src/challenges/types.ts` for the shared `Challenge` shape) and `src/era-70s.ts` (the IDE itself, loaded by `70s/index.html`).
 
 ---
 
