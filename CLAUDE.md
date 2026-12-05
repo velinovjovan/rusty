@@ -62,10 +62,22 @@ From spawn, **screen-right = newer/future, screen-left = older**.
 | 70s | far left | (-37.4, 8.0) |
 
 Each city (`src/city.ts`):
-- 8 box-buildings parented to a `TransformNode` rotated to face origin (`Math.atan2(-cx, -cz)`)
-- Floating label at `y=11` (visible from afar)
-- Entrance sign: two dark metal posts at `z=5` (local) + a 6×1.5 sign board at `y=4`, `z=5.15`
-- Both signs share one `DynamicTexture` material (dark navy, blue accent bars, white bold text, `emissiveTexture` so always fully lit)
+- A `TransformNode` root rotated to face origin (`Math.atan2(-cx, -cz)`)
+- Era-specific GLB model loaded via `SceneLoader.ImportMeshAsync` and parented to the root
+- Entrance sign: 6×1.5 plane at local `(0, 4, 5)` with `billboardMode=2` (always faces camera), `DynamicTexture` material (dark navy, blue accent bars, white bold text, `emissiveTexture`)
+- All 7 models loaded in parallel with `Promise.all` before the render loop starts
+
+**Model files** (`/models/` — served from project root in dev mode; move to `public/models/` before shipping):
+
+| Era tag | GLB file |
+|---------|----------|
+| 30s | `City_2030s.glb` |
+| 20s | `City_2020s.glb` |
+| 10s | `City_2010s.glb` |
+| 00s | `City_2000s.glb` |
+| 90s | `City_1990s.glb` |
+| 80s | `City_1980s.glb` |
+| 70s | `City_1970s.glb` |
 
 **Enter button**: appears in the D-pad row when the player is within 18 units of a city. Navigates to `../{era}/`.
 

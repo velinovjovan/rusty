@@ -2,23 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Rusty</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <canvas id="renderCanvas"></canvas>
-    <div id="dpad">
-      <div id="dpad-arrows">
-        <button id="btn-up" class="dpad-btn">↑</button>
-        <div class="dpad-row">
-          <button id="btn-left" class="dpad-btn">←</button>
-          <button id="btn-down" class="dpad-btn">↓</button>
-          <button id="btn-right" class="dpad-btn">→</button>
-        </div>
-      </div>
-      <button id="enter-btn">Enter</button>
-    </div>
+    <div id="game"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
