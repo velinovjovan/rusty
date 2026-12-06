@@ -1,0 +1,77 @@
+
+import type { Challenge } from "./Challenge.ts";
+
+export const CHALLENGES: Challenge[] = [
+    {
+        id: "10s-kotlin-let-chain",
+        code: "fun main() {\n    val result = \"kotlin\".let {\n        it.length * 2\n    }.also {\n        println(it - 2)\n    }\n    println(result)\n}",
+        question: "let returns the lambda result, while also returns the original receiver. What is printed?",
+        choices: ["10\n12", "12\n10", "10\n10", "Error"],
+        correctIndex: 0,
+        language: "Kotlin",
+    },
+    {
+        id: "10s-kotlin-null-elvis",
+        code: "fun main() {\n    val x: String? = null\n    val result = x?.length ?: 7\n    println(result)\n}",
+        question: "The safe-call operator returns null when x is null, so the Elvis operator provides the fallback. What prints?",
+        choices: ["0", "null", "7", "Error"],
+        correctIndex: 2,
+        language: "Kotlin",
+    },
+    {
+        id: "10s-kotlin-list-mutation",
+        code: "fun main() {\n    val list = mutableListOf(1, 2, 3)\n    list.add(1, 9)\n    list.removeAt(2)\n    println(list)\n}",
+        question: "add(index, element) inserts at the specified position, while removeAt removes the element currently at that index. What prints?",
+        choices: ["[1, 9, 3]", "[1, 2, 9]", "[1, 3, 9]", "[1, 2, 3]"],
+        correctIndex: 0,
+        language: "Kotlin",
+    },
+    {
+        id: "10s-kotlin-data-class-copy",
+        code: "data class User(val name: String, val age: Int)\n\nfun main() {\n    val a = User(\"Alex\", 20)\n    val b = a.copy(age = 25)\n    println(\"${a.age} ${b.age} ${a == b}\")\n}",
+        question: "copy creates a new data-class instance with the selected property changed. What prints?",
+        choices: ["20 25 true", "20 25 false", "25 25 true", "20 20 false"],
+        correctIndex: 1,
+        language: "Kotlin",
+    },
+    {
+        id: "10s-kotlin-filter-map",
+        code: "fun main() {\n    val result = listOf(1, 2, 3, 4, 5)\n        .filter { it % 2 == 1 }\n        .map { it * it }\n        .sum()\n    println(result)\n}",
+        question: "filter keeps odd numbers, map squares them, and sum adds the resulting values. What prints?",
+        choices: ["25", "35", "45", "55"],
+        correctIndex: 2,
+        language: "Kotlin",
+    },
+    {
+        id: "10s-kotlin-lambda-capture",
+        code: "fun main() {\n    var x = 1\n    val functions = List(3) {\n        { x += 1 }\n    }\n    functions.forEach { it() }\n    println(x)\n}",
+        question: "Each lambda captures the same mutable variable rather than a separate copy. What prints?",
+        choices: ["1", "2", "3", "4"],
+        correctIndex: 3,
+        language: "Kotlin",
+    },
+    {
+        id: "10s-kotlin-sequence-lazy",
+        code: "fun main() {\n    val result = sequenceOf(1, 2, 3, 4)\n        .map {\n            print(\"$it \")\n            it * 2\n        }\n        .first { it > 4 }\n    println(\"| $result\")\n}",
+        question: "Sequences are lazy. Evaluation stops once first finds a matching element. What is printed?",
+        choices: ["1 2 3 4 | 6", "1 2 3 | 6", "1 2 | 4", "6 | 6"],
+        correctIndex: 1,
+        language: "Kotlin",
+    },
+    {
+        id: "10s-kotlin-extension-function",
+        code: "fun String.repeatTwice(): String {\n    return this + this\n}\n\nfun main() {\n    val s = \"ab\"\n    println(s.repeatTwice().substring(1, 3))\n}",
+        question: "The extension function concatenates the receiver with itself. substring uses an exclusive end index. What prints?",
+        choices: ["ab", "ba", "bb", "aa"],
+        correctIndex: 1,
+        language: "Kotlin",
+    },
+    {
+        id: "10s-kotlin-when-ranges",
+        code: "fun main() {\n    val x = 7\n    val result = when (x) {\n        in 1..5 -> 10\n        in 5..10 -> 20\n        else -> 30\n    }\n    println(result)\n}",
+        question: "Kotlin ranges include both endpoints. Which matching branch is selected?",
+        choices: ["10", "20", "30", "Error"],
+        correctIndex: 1,
+        language: "Kotlin",
+    },
+];

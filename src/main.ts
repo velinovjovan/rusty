@@ -1,388 +1,840 @@
 import "./style.css";
 import Phaser from "phaser";
+import { getLeaderboard } from "./lib/quizApi.ts";
+import type { LeaderboardEntry } from "./lib/quizApi.ts";
 
-// ── Era definitions ──────────────────────────────────────────────────────────
 interface EraData {
-    tag:      string;
-    year:     string;
-    lang:     string;
-    ide:      string;
-    color:    number;
-    colorStr: string;
+    tag: string;
+    year: string;
+    fillColor: number;
+    accentColor: number;
+    borderColor: number;
+    textColor: string;
+    strokeColor: string;
+    weight: number;
+    motif: "crt70" | "dos80" | "unix90" | "classic00" | "darcula10" | "fleet20" | "ai30";
+}
+
+interface SliceGeometry {
+    era: EraData;
+    startAngle: number;
+    endAngle: number;
+    midAngle: number;
+}
+
+interface IdeBadgeSpec {
+    code: string;
+    c1: string;
+    c2: string;
+    c3: string;
 }
 
 const ERAS: EraData[] = [
-    { tag: "70s", year: "1970s", lang: "FORTRAN",  ide: "Mainframe Terminal", color: 0xffb000, colorStr: "#ffb000" },
-    { tag: "80s", year: "1980s", lang: "Pascal",   ide: "Turbo Pascal",       color: 0x00aaff, colorStr: "#00aaff" },
-    { tag: "90s", year: "1990s", lang: "C / Pascal", ide: "Borland Delphi",   color: 0x00e5cc, colorStr: "#00e5cc" },
-    { tag: "00s", year: "2000s", lang: "Java",      ide: "IntelliJ Classic",  color: 0xf5a623, colorStr: "#f5a623" },
-    { tag: "10s", year: "2010s", lang: "Java / KT", ide: "Darcula IDE",       color: 0xcc7832, colorStr: "#cc7832" },
-    { tag: "20s", year: "2020s", lang: "Kotlin",    ide: "JetBrains New UI",  color: 0x3574f0, colorStr: "#3574f0" },
-    { tag: "30s", year: "2030s", lang: "AI.py",     ide: "AI Studio",         color: 0x00d4ff, colorStr: "#00d4ff" },
+    {
+        tag: "70s",
+        year: "1970",
+        fillColor: 0x1a1204,
+        accentColor: 0xffb000,
+        borderColor: 0xffc838,
+        textColor: "#ffd060",
+        strokeColor: "#140d02",
+        weight: 0.78,
+        motif: "crt70",
+    },
+    {
+        tag: "80s",
+        year: "1980",
+        fillColor: 0x0000aa,
+        accentColor: 0x5555ff,
+        borderColor: 0xffffff,
+        textColor: "#ffff55",
+        strokeColor: "#000055",
+        weight: 1.18,
+        motif: "dos80",
+    },
+    {
+        tag: "90s",
+        year: "1990",
+        fillColor: 0x041a04,
+        accentColor: 0x33ff33,
+        borderColor: 0x55ff55,
+        textColor: "#66ff66",
+        strokeColor: "#001400",
+        weight: 0.94,
+        motif: "unix90",
+    },
+    {
+        tag: "00s",
+        year: "2000",
+        fillColor: 0xf2e4c4,
+        accentColor: 0xd7953c,
+        borderColor: 0x3d2b12,
+        textColor: "#241707",
+        strokeColor: "#fff8e7",
+        weight: 1.32,
+        motif: "classic00",
+    },
+    {
+        tag: "10s",
+        year: "2010",
+        fillColor: 0x2b2d30,
+        accentColor: 0xcc7832,
+        borderColor: 0xe68a3e,
+        textColor: "#ffbe7b",
+        strokeColor: "#18191b",
+        weight: 1.06,
+        motif: "darcula10",
+    },
+    {
+        tag: "20s",
+        year: "2020",
+        fillColor: 0x1e1836,
+        accentColor: 0xb69cff,
+        borderColor: 0xd2c0ff,
+        textColor: "#f3ecff",
+        strokeColor: "#120d24",
+        weight: 0.88,
+        motif: "fleet20",
+    },
+    {
+        tag: "30s",
+        year: "2030",
+        fillColor: 0x091b24,
+        accentColor: 0x00d4ff,
+        borderColor: 0x5ae6a8,
+        textColor: "#9ef2ff",
+        strokeColor: "#041017",
+        weight: 1.22,
+        motif: "ai30",
+    },
 ];
 
-const W = 1280, H = 720;
-const DOOR_W = 118, DOOR_H = 205;
-const DOOR_GAP = 20;
-const FONT = "'JetBrains Mono', monospace";
+const CODE_TOKENS: string[] = [
+    "!=",
+    ">",
+    "lower_bound()",
+    "array[]",
+    "new",
+    "malloc()",
+    "mov",
+    "===",
+    "nullptr",
+    "async/await",
+    "0x7F",
+    "::iterator",
+    "sizeof()",
+    "jmp",
+    "=>",
+    "git rebase",
+    "&&",
+    "||",
+    "~T()",
+    "std::move()",
+    "SELECT *",
+    "docker ps",
+    "try/catch",
+    "0b1010",
+    "push eax",
+    "yield*",
+    "fork()",
+    "chmod +x",
+];
 
-// ── Main scene ───────────────────────────────────────────────────────────────
+const IDE_BADGES: IdeBadgeSpec[] = [
+    { code: "IJ", c1: "#fc315d", c2: "#f79a1c", c3: "#2979ff" },
+    { code: "PC", c1: "#21d789", c2: "#fcf84a", c3: "#07c3f2" },
+    { code: "CL", c1: "#21d789", c2: "#fc315d", c3: "#087cfa" },
+    { code: "WS", c1: "#00cd8b", c2: "#087cfa", c3: "#8942e5" },
+    { code: "GO", c1: "#087cfa", c2: "#b74b9b", c3: "#fc315d" },
+    { code: "RS", c1: "#f79a1c", c2: "#21d789", c3: "#07c3f2" },
+    { code: "RM", c1: "#fc315d", c2: "#8942e5", c3: "#f79a1c" },
+    { code: "DG", c1: "#21d789", c2: "#07c3f2", c3: "#8942e5" },
+];
+
+const FONT = "'JetBrains Mono', monospace";
+const STREAK_KEY = "rusty-streak";
+const TWO_PI = Math.PI * 2;
+const POINTER_ANGLE = 1.5 * Math.PI;
+
+function buildNonlinearSlices(eras: EraData[]): SliceGeometry[] {
+    const totalWeight = eras.reduce((sum, era) => sum + era.weight, 0);
+    let cursor = 0;
+
+    return eras.map((era, idx) => {
+        const span = (era.weight / totalWeight) * TWO_PI;
+        const startAngle = cursor;
+        const endAngle = idx === eras.length - 1 ? TWO_PI : cursor + span;
+        const midAngle = (startAngle + endAngle) / 2;
+        cursor = endAngle;
+
+        return { era, startAngle, endAngle, midAngle };
+    });
+}
+
+function normalizeAngle(rad: number): number {
+    return ((rad % TWO_PI) + TWO_PI) % TWO_PI;
+}
+
+interface FloatingToken {
+    obj: Phaser.GameObjects.Text;
+    vx: number;
+    vy: number;
+    rotSpeed: number;
+    baseScale: number;
+    phase: number;
+}
+
+interface FloatingIde {
+    obj: Phaser.GameObjects.Container;
+    vx: number;
+    vy: number;
+    rotSpeed: number;
+    baseScale: number;
+    phase: number;
+}
+
+interface FloatingGlyph {
+    obj: Phaser.GameObjects.Graphics;
+    vx: number;
+    vy: number;
+    rotSpeed: number;
+    baseScale: number;
+    phase: number;
+}
+
 class MainScene extends Phaser.Scene {
-    constructor() { super({ key: "MainScene" }); }
+    private slices: SliceGeometry[] = buildNonlinearSlices(ERAS);
+    private wheelContainer!: Phaser.GameObjects.Container;
+    private wheelGlowRing!: Phaser.GameObjects.Graphics;
+    private pegDots: Phaser.GameObjects.Arc[] = [];
+
+    private titleText!: Phaser.GameObjects.Text;
+    private streakText!: Phaser.GameObjects.Text;
+    private footerText!: Phaser.GameObjects.Text;
+
+    private lbContainer!: Phaser.GameObjects.Container;
+    private lbBg!: Phaser.GameObjects.Graphics;
+    private lbHeader!: Phaser.GameObjects.Text;
+    private lbDivider!: Phaser.GameObjects.Graphics;
+    private lbRankTexts: Phaser.GameObjects.Text[] = [];
+    private lbNameTexts: Phaser.GameObjects.Text[] = [];
+    private lbScoreTexts: Phaser.GameObjects.Text[] = [];
+    private lbEmptyText!: Phaser.GameObjects.Text;
+
+    private codeTokens: FloatingToken[] = [];
+    private floatingIdes: FloatingIde[] = [];
+    private floatingGlyphs: FloatingGlyph[] = [];
+    private spinning = false;
+    private pendingEra: string | null = null;
+    private wheelRadius = 240;
+
+    constructor() {
+        super({ key: "MainScene" });
+    }
 
     create(): void {
-        this.drawBackground();
-        this.drawPerspectiveFloor();
-        this.spawnCodeChars();
-        this.createAllDoors();
-        this.createHeader();
+        this.createDarkBlueBackdrop();
+        this.createFloatingBackgroundItems();
+        this.createWheel();
+        this.createUI();
+        this.layoutScene(this.scale.width, this.scale.height);
+
+        this.scale.on("resize", (gameSize: Phaser.Structs.Size) => {
+            this.layoutScene(gameSize.width, gameSize.height);
+        });
+
+        this.input.on("pointerdown", () => {
+            if (!this.spinning) this.startSpin();
+        });
     }
 
-    // ── Background ──────────────────────────────────────────────────────────
-    private drawBackground(): void {
-        // Base fill
-        this.add.rectangle(W / 2, H / 2, W, H, 0x0a0a14);
+    update(time: number, delta: number): void {
+        const dt = delta / 1000;
+        const w = this.scale.width;
+        const h = this.scale.height;
 
-        // Starfield
-        const stars = this.add.graphics();
-        for (let i = 0; i < 140; i++) {
-            const sx = Phaser.Math.Between(0, W);
-            const sy = Phaser.Math.Between(0, H);
-            const sa = 0.25 + Math.random() * 0.55;
-            const sr = Math.random() < 0.25 ? 1.5 : 1;
-            stars.fillStyle(0xffffff, sa);
-            stars.fillRect(sx, sy, sr, sr);
+        for (const t of this.codeTokens) {
+            t.obj.x += t.vx * dt;
+            t.obj.y += t.vy * dt;
+            t.obj.rotation += t.rotSpeed * dt;
+            const wave = Math.sin(time * 0.0022 + t.phase);
+            t.obj.setScale(t.baseScale * (1 + wave * 0.06));
+            t.obj.setAlpha(0.11 + (wave + 1) * 0.05);
+
+            if (t.obj.x < -130) t.obj.x = w + 130;
+            if (t.obj.x > w + 130) t.obj.x = -130;
+            if (t.obj.y < -90) t.obj.y = h + 90;
+            if (t.obj.y > h + 90) t.obj.y = -90;
         }
 
-        // Diagonal stripe texture (very subtle)
-        const stripes = this.add.graphics();
-        stripes.lineStyle(1, 0xffffff, 0.018);
-        for (let d = -H; d < W + H; d += 44) {
-            stripes.beginPath();
-            stripes.moveTo(d, 0);
-            stripes.lineTo(d + H, H);
-            stripes.strokePath();
+        for (const ide of this.floatingIdes) {
+            ide.obj.x += ide.vx * dt;
+            ide.obj.y += ide.vy * dt;
+            const sway = Math.sin(time * 0.0018 + ide.phase);
+            ide.obj.rotation = sway * 0.2 + ide.rotSpeed * 0.12;
+            ide.obj.setScale(ide.baseScale * (1 + sway * 0.05));
+            ide.obj.setAlpha(0.14 + (sway + 1) * 0.06);
+
+            if (ide.obj.x < -90) ide.obj.x = w + 90;
+            if (ide.obj.x > w + 90) ide.obj.x = -90;
+            if (ide.obj.y < -90) ide.obj.y = h + 90;
+            if (ide.obj.y > h + 90) ide.obj.y = -90;
+        }
+
+        for (const g of this.floatingGlyphs) {
+            g.obj.x += g.vx * dt;
+            g.obj.y += g.vy * dt;
+            g.obj.rotation += g.rotSpeed * dt;
+            const wave = Math.sin(time * 0.0025 + g.phase);
+            g.obj.setScale(g.baseScale * (1 + wave * 0.05));
+            g.obj.setAlpha(0.1 + (wave + 1) * 0.045);
+
+            if (g.obj.x < -80) g.obj.x = w + 80;
+            if (g.obj.x > w + 80) g.obj.x = -80;
+            if (g.obj.y < -80) g.obj.y = h + 80;
+            if (g.obj.y > h + 80) g.obj.y = -80;
+        }
+
+        for (let i = 0; i < this.pegDots.length; i++) {
+            const peg = this.pegDots[i]!;
+            const wave = Math.sin(time * 0.006 - i * 0.7);
+            peg.setScale(0.85 + wave * 0.35);
+            peg.setAlpha(0.7 + wave * 0.3);
+        }
+
+        if (this.wheelGlowRing) {
+            this.wheelGlowRing.rotation -= 0.24 * dt;
         }
     }
 
-    // ── Perspective floor ───────────────────────────────────────────────────
-    private drawPerspectiveFloor(): void {
+    private createDarkBlueBackdrop(): void {
+        const w = this.scale.width;
+        const h = this.scale.height;
+        const grid = this.add.graphics();
+
+        grid.lineStyle(1, 0x1d3557, 0.22);
+        const step = 48;
+        for (let x = 0; x <= Math.max(w, 1600); x += step) {
+            grid.beginPath();
+            grid.moveTo(x, 0);
+            grid.lineTo(x, Math.max(h, 1200));
+            grid.strokePath();
+        }
+        for (let y = 0; y <= Math.max(h, 1200); y += step) {
+            grid.beginPath();
+            grid.moveTo(0, y);
+            grid.lineTo(Math.max(w, 1600), y);
+            grid.strokePath();
+        }
+    }
+
+    private buildIdeBadge(spec: IdeBadgeSpec): Phaser.GameObjects.Container {
+        const c = this.add.container(0, 0);
         const g = this.add.graphics();
-        const vpX = W / 2, vpY = 568;
 
-        // Radiating lines from vanishing point to bottom edge
-        const steps = 20;
-        for (let i = 0; i <= steps; i++) {
-            const bx = (W / steps) * i;
-            g.lineStyle(1, 0x2255cc, 0.07);
-            g.beginPath(); g.moveTo(vpX, vpY); g.lineTo(bx, H); g.strokePath();
-        }
+        g.fillStyle(Phaser.Display.Color.HexStringToColor(spec.c1).color, 0.9);
+        g.fillTriangle(-24, -24, 18, -28, -12, 16);
 
-        // Horizontal "depth" lines
-        const hLines: Array<[number, number]> = [
-            [600, 0.04], [618, 0.06], [638, 0.08],
-            [660, 0.09], [682, 0.07], [704, 0.05],
-        ];
-        for (const [hy, ha] of hLines) {
-            g.lineStyle(1, 0x3366ff, ha);
-            g.beginPath(); g.moveTo(0, hy); g.lineTo(W, hy); g.strokePath();
-        }
-    }
+        g.fillStyle(Phaser.Display.Color.HexStringToColor(spec.c2).color, 0.9);
+        g.fillTriangle(24, -18, 26, 22, -16, 18);
 
-    // ── Floating code characters ─────────────────────────────────────────────
-    private spawnCodeChars(): void {
-        const syms  = ["{}","//","=>","0x","fn","if","()","::","λ","∀","==","&&","||",".ts","01","KT"];
-        const cols  = ["#3574f0","#cc7832","#00d4ff","#00e5cc","#ffb000","#f5a623"];
+        g.fillStyle(Phaser.Display.Color.HexStringToColor(spec.c3).color, 0.9);
+        g.fillTriangle(-22, 8, 20, 24, -6, 26);
 
-        for (let i = 0; i < 30; i++) {
-            const sym = syms[i % syms.length];
-            const col = cols[Math.floor(Math.random() * cols.length)];
-            const tx  = Phaser.Math.Between(30, W - 30);
-            const ty  = Phaser.Math.Between(0, H);
+        g.fillStyle(0x0b1021, 0.96);
+        g.fillRect(-16, -16, 32, 32);
+        g.lineStyle(1.5, 0x7aa2f7, 0.55);
+        g.strokeRect(-16, -16, 32, 32);
 
-            const t = this.add.text(tx, ty, sym, {
-                fontFamily: FONT, fontSize: "12px", color: col,
-            }).setAlpha(0.08 + Math.random() * 0.14);
-
-            this.tweens.add({
-                targets: t,
-                y: -30,
-                duration: 7000 + Math.random() * 9000,
-                delay: Math.random() * 8000,
-                repeat: -1,
-                onRepeat: () => {
-                    t.x = Phaser.Math.Between(30, W - 30);
-                    t.y = H + 20;
-                    t.setText(syms[Phaser.Math.Between(0, syms.length - 1)]);
-                },
-            });
-        }
-    }
-
-    // ── Doors ───────────────────────────────────────────────────────────────
-    private createAllDoors(): void {
-        const totalW = ERAS.length * DOOR_W + (ERAS.length - 1) * DOOR_GAP;
-        const startX = (W - totalW) / 2;
-        const cy = 405;
-
-        ERAS.forEach((era, idx) => {
-            const cx = startX + idx * (DOOR_W + DOOR_GAP) + DOOR_W / 2;
-            this.createDoor(cx, cy, era, idx);
-        });
-    }
-
-    private createDoor(cx: number, cy: number, era: EraData, idx: number): void {
-        const hW = DOOR_W / 2, hH = DOOR_H / 2;
-        const container = this.add.container(cx, cy);
-
-        // Glow layers (fake bloom rings)
-        const glowGfx = this.add.graphics();
-        for (let g = 5; g >= 1; g--) {
-            glowGfx.lineStyle(g * 3, era.color, 0.03 + g * 0.015);
-            glowGfx.strokeRoundedRect(-hW - g * 4, -hH - g * 4, DOOR_W + g * 8, DOOR_H + g * 8, 14);
-        }
-
-        // Door body
-        const body = this.add.graphics();
-        body.fillStyle(0x0c0c1c, 1);
-        body.fillRoundedRect(-hW, -hH, DOOR_W, DOOR_H, 10);
-
-        // Era interior pattern
-        const pat = this.add.graphics();
-        this.drawEraPattern(pat, era, hW, hH);
-
-        // Colour top cap
-        const cap = this.add.graphics();
-        cap.fillStyle(era.color, 1);
-        cap.fillRoundedRect(-hW, -hH, DOOR_W, 6, { tl: 10, tr: 10, bl: 0, br: 0 });
-
-        // Border
-        const border = this.add.graphics();
-        border.lineStyle(1.5, era.color, 0.8);
-        border.strokeRoundedRect(-hW, -hH, DOOR_W, DOOR_H, 10);
-
-        // Texts
-        const yearTxt = this.add.text(0, -18, era.year, {
-            fontFamily: FONT, fontSize: "21px", fontStyle: "bold", color: era.colorStr,
-        }).setOrigin(0.5);
-
-        const langTxt = this.add.text(0, 18, era.lang, {
-            fontFamily: FONT, fontSize: "12px", color: "#6a7a8a",
-        }).setOrigin(0.5);
-
-        const ideTxt = this.add.text(0, 44, era.ide, {
-            fontFamily: FONT, fontSize: "10px", color: "#3c4850",
-            wordWrap: { width: DOOR_W - 14 }, align: "center",
-        }).setOrigin(0.5);
-
-        const tagTxt = this.add.text(0, hH - 20, era.tag, {
-            fontFamily: FONT, fontSize: "12px", color: era.colorStr,
-        }).setOrigin(0.5);
-
-        container.add([glowGfx, body, pat, cap, border, yearTxt, langTxt, ideTxt, tagTxt]);
-
-        // Entrance animation — staggered slide-up fade
-        container.setAlpha(0);
-        container.y += 28;
-        this.tweens.add({
-            targets: container,
-            alpha: 1,
-            y: cy,
-            duration: 520,
-            delay: 150 + idx * 75,
-            ease: "Back.easeOut",
-        });
-
-        // Idle glow pulse
-        this.tweens.add({
-            targets: glowGfx,
-            alpha: { from: 0.45, to: 1 },
-            duration: 1600 + Math.random() * 1400,
-            yoyo: true,
-            repeat: -1,
-            ease: "Sine.easeInOut",
-            delay: Math.random() * 2000,
-        });
-
-        // Input
-        container.setSize(DOOR_W, DOOR_H);
-        container.setInteractive({ useHandCursor: true });
-
-        container.on("pointerover", (): void => {
-            this.tweens.killTweensOf(container);
-            this.tweens.add({
-                targets: container,
-                scaleX: 1.09, scaleY: 1.09,
-                duration: 160, ease: "Back.easeOut",
-            });
-        });
-
-        container.on("pointerout", (): void => {
-            this.tweens.killTweensOf(container);
-            this.tweens.add({
-                targets: container,
-                scaleX: 1, scaleY: 1,
-                duration: 200, ease: "Quad.easeOut",
-            });
-        });
-
-        container.on("pointerdown", (): void => {
-            this.tweens.add({
-                targets: container,
-                alpha: 0.3, scaleX: 0.94, scaleY: 0.94,
-                duration: 90, yoyo: true,
-                onComplete: (): void => { window.location.href = `${era.tag}/`; },
-            });
-        });
-    }
-
-    // ── Era-specific door interior patterns ──────────────────────────────────
-    private drawEraPattern(
-        g: Phaser.GameObjects.Graphics,
-        era: EraData,
-        hW: number,
-        hH: number,
-    ): void {
-        const top = -hH + 14;
-        const bot = hH - 72;
-
-        switch (era.tag) {
-            case "70s": {
-                // Amber scan lines
-                g.lineStyle(1, era.color, 0.2);
-                for (let y = top + 6; y < bot; y += 8) {
-                    g.beginPath(); g.moveTo(-hW + 8, y); g.lineTo(hW - 8, y); g.strokePath();
-                }
-                break;
-            }
-            case "80s": {
-                // Blue vertical column bars
-                g.lineStyle(1, era.color, 0.2);
-                for (let x = -hW + 14; x < hW - 10; x += 13) {
-                    g.beginPath(); g.moveTo(x, top + 6); g.lineTo(x, bot); g.strokePath();
-                }
-                break;
-            }
-            case "90s": {
-                // Teal pixel checkerboard
-                g.fillStyle(era.color, 0.1);
-                for (let y = top + 6; y < bot; y += 10) {
-                    for (let x = -hW + 10; x < hW - 10; x += 10) {
-                        if ((Math.floor((y - top) / 10) + Math.floor((x + hW) / 10)) % 2 === 0) {
-                            g.fillRect(x, y, 9, 9);
-                        }
-                    }
-                }
-                break;
-            }
-            case "00s": {
-                // Warm diagonal stripes
-                g.lineStyle(6, era.color, 0.07);
-                for (let d = -DOOR_H; d < DOOR_W; d += 20) {
-                    g.beginPath();
-                    g.moveTo(-hW + d, top);
-                    g.lineTo(-hW + d + (bot - top), bot);
-                    g.strokePath();
-                }
-                break;
-            }
-            case "10s": {
-                // Darcula-style code line stubs
-                const lineLens = [52, 38, 60, 28, 46, 34, 55, 24, 42];
-                g.lineStyle(2, era.color, 0.22);
-                for (let li = 0; li < lineLens.length; li++) {
-                    const ly = top + 10 + li * 12;
-                    if (ly >= bot) break;
-                    g.beginPath(); g.moveTo(-hW + 10, ly); g.lineTo(-hW + 10 + lineLens[li], ly); g.strokePath();
-                }
-                break;
-            }
-            case "20s": {
-                // Circuit board nodes & traces
-                const nodes: Array<[number, number]> = [
-                    [-28, -38], [0, -38], [28, -38],
-                    [-28, -14], [0, -14], [28, -14],
-                    [-14, 10],  [14, 10],
-                ];
-                for (let ni = 0; ni < nodes.length - 1; ni++) {
-                    const [ax, ay] = nodes[ni];
-                    const [bx, by] = nodes[ni + 1];
-                    g.fillStyle(era.color, 0.4);
-                    g.fillCircle(ax, ay, 2.5);
-                    g.lineStyle(1, era.color, 0.18);
-                    g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.strokePath();
-                }
-                break;
-            }
-            case "30s": {
-                // AI glitch pixel bursts
-                for (let p = 0; p < 20; p++) {
-                    const px = Phaser.Math.Between(-hW + 10, hW - 12);
-                    const py = Phaser.Math.Between(top + 4, bot - 4);
-                    const pw = Phaser.Math.Between(5, 22);
-                    g.fillStyle(era.color, 0.08 + Math.random() * 0.22);
-                    g.fillRect(px, py, pw, 3);
-                }
-                break;
-            }
-            default: break;
-        }
-    }
-
-    // ── Header ───────────────────────────────────────────────────────────────
-    private createHeader(): void {
-        // Title
-        const title = this.add.text(W / 2, 60, "RUSTY", {
+        const label = this.add.text(-12, -13, spec.code, {
             fontFamily: FONT,
-            fontSize: "76px",
+            fontSize: "13px",
             fontStyle: "bold",
             color: "#ffffff",
-            shadow: { offsetX: 0, offsetY: 0, color: "#3574f0", blur: 28, fill: true },
-        }).setOrigin(0.5).setAlpha(0).setY(28);
-
-        this.tweens.add({ targets: title, alpha: 1, y: 60, duration: 650, ease: "Quad.easeOut" });
-
-        // Rainbow era-colour bar under title
-        const bar = this.add.graphics().setAlpha(0);
-        const barW = 500, barX = W / 2 - barW / 2;
-        const segW = barW / ERAS.length;
-        ERAS.forEach((e, i) => {
-            bar.fillStyle(e.color, 0.9);
-            bar.fillRect(barX + i * segW, 110, segW - 2, 3);
         });
-        this.tweens.add({ targets: bar, alpha: 1, duration: 500, delay: 350 });
 
-        // Subtitle
-        const sub = this.add.text(W / 2, 128, "// select your era", {
-            fontFamily: FONT, fontSize: "15px", color: "#3a4a5a",
-        }).setOrigin(0.5).setAlpha(0);
-        this.tweens.add({ targets: sub, alpha: 1, duration: 500, delay: 450 });
+        const cursor = this.add.rectangle(-6, 10, 12, 2.5, 0xffffff);
 
-        // Blinking cursor
-        const cur = this.add.text(W / 2 + 112, 128, "_", {
-            fontFamily: FONT, fontSize: "15px", color: "#3574f0",
+        c.add([g, label, cursor]);
+        return c;
+    }
+
+    private buildExtraGlyph(kind: number, color: number): Phaser.GameObjects.Graphics {
+        const g = this.add.graphics();
+        g.lineStyle(2, color, 0.9);
+
+        if (kind === 0) {
+            g.strokeRoundedRect(-14, -12, 28, 24, 6);
+            g.lineBetween(-4, -5, 4, 5);
+        } else if (kind === 1) {
+            g.strokeTriangle(-12, 0, -2, -10, -2, 10);
+            g.strokeTriangle(12, 0, 2, -10, 2, 10);
+        } else if (kind === 2) {
+            g.strokeCircle(0, 0, 10);
+            g.lineBetween(-18, 0, -10, 0);
+            g.lineBetween(10, 0, 18, 0);
+        } else {
+            g.lineBetween(-10, -10, 10, 10);
+            g.lineBetween(10, -10, -10, 10);
+        }
+
+        return g;
+    }
+
+    private createFloatingBackgroundItems(): void {
+        const w = this.scale.width;
+        const h = this.scale.height;
+        const tokenColors = ["#7aa2f7", "#7dcfff", "#bb9af7", "#73daca", "#e0af68", "#f7768e"];
+        const glyphColors = [0x7aa2f7, 0x7dcfff, 0xbb9af7, 0x73daca, 0xe0af68];
+
+        for (let i = 0; i < 42; i++) {
+            const sign = CODE_TOKENS[i % CODE_TOKENS.length]!;
+            const color = tokenColors[i % tokenColors.length]!;
+            const txt = this.add.text(
+                Phaser.Math.Between(0, w),
+                Phaser.Math.Between(0, h),
+                sign,
+                {
+                    fontFamily: FONT,
+                    fontSize: i % 3 === 0 ? "16px" : "13px",
+                    fontStyle: "bold",
+                    color,
+                    backgroundColor: "rgba(15, 23, 42, 0.25)",
+                    padding: { x: 7, y: 3 },
+                },
+            ).setOrigin(0.5).setAlpha(0.14);
+
+            this.codeTokens.push({
+                obj: txt,
+                vx: Phaser.Math.FloatBetween(-22, 22),
+                vy: Phaser.Math.FloatBetween(-26, -8),
+                rotSpeed: Phaser.Math.FloatBetween(-0.32, 0.32),
+                baseScale: Phaser.Math.FloatBetween(0.75, 1.2),
+                phase: Math.random() * TWO_PI,
+            });
+        }
+
+        for (let i = 0; i < 18; i++) {
+            const spec = IDE_BADGES[i % IDE_BADGES.length]!;
+            const badge = this.buildIdeBadge(spec);
+            badge.setPosition(Phaser.Math.Between(0, w), Phaser.Math.Between(0, h)).setAlpha(0.16);
+
+            this.floatingIdes.push({
+                obj: badge,
+                vx: Phaser.Math.FloatBetween(-18, 18),
+                vy: Phaser.Math.FloatBetween(-20, -7),
+                rotSpeed: Phaser.Math.FloatBetween(-0.7, 0.7),
+                baseScale: Phaser.Math.FloatBetween(0.65, 1.15),
+                phase: Math.random() * TWO_PI,
+            });
+        }
+
+        for (let i = 0; i < 24; i++) {
+            const glyph = this.buildExtraGlyph(i % 4, glyphColors[i % glyphColors.length]!);
+            glyph.setPosition(Phaser.Math.Between(0, w), Phaser.Math.Between(0, h)).setAlpha(0.12);
+
+            this.floatingGlyphs.push({
+                obj: glyph,
+                vx: Phaser.Math.FloatBetween(-20, 20),
+                vy: Phaser.Math.FloatBetween(-24, -8),
+                rotSpeed: Phaser.Math.FloatBetween(-0.9, 0.9),
+                baseScale: Phaser.Math.FloatBetween(0.7, 1.25),
+                phase: Math.random() * TWO_PI,
+            });
+        }
+    }
+
+    private drawSliceMotif(
+        gfx: Phaser.GameObjects.Graphics,
+        era: EraData,
+        startAngle: number,
+        endAngle: number,
+        midAngle: number,
+    ): void {
+        const outerR = this.wheelRadius - 8;
+        const innerR = 42;
+        const labelR = this.wheelRadius * 0.67;
+        const lx = Math.cos(midAngle) * labelR;
+        const ly = Math.sin(midAngle) * labelR;
+
+        gfx.lineStyle(3, era.borderColor, 0.95);
+        gfx.beginPath();
+        gfx.arc(0, 0, outerR, startAngle + 0.02, endAngle - 0.02, false);
+        gfx.strokePath();
+
+        gfx.lineStyle(1.5, era.accentColor, 0.65);
+        gfx.beginPath();
+        gfx.arc(0, 0, outerR - 12, startAngle + 0.04, endAngle - 0.04, false);
+        gfx.strokePath();
+
+        if (era.motif === "crt70") {
+            for (let r = 80; r < outerR - 18; r += 26) {
+                gfx.lineStyle(1, era.accentColor, 0.25);
+                gfx.beginPath();
+                gfx.arc(0, 0, r, startAngle + 0.05, endAngle - 0.05, false);
+                gfx.strokePath();
+            }
+        } else if (era.motif === "dos80") {
+            gfx.fillStyle(era.accentColor, 0.28);
+            gfx.fillRect(lx - 44, ly - 24, 88, 48);
+            gfx.lineStyle(2, 0xffffff, 0.9);
+            gfx.strokeRect(lx - 44, ly - 24, 88, 48);
+        } else if (era.motif === "unix90") {
+            gfx.lineStyle(2, era.accentColor, 0.85);
+            gfx.strokeRect(lx - 42, ly - 22, 84, 44);
+            gfx.fillStyle(era.accentColor, 0.9);
+            gfx.fillRect(lx - 46, ly - 6, 5, 12);
+        } else if (era.motif === "classic00") {
+            gfx.fillStyle(era.accentColor, 0.45);
+            gfx.fillRect(lx - 44, ly - 25, 88, 9);
+            gfx.lineStyle(2, era.borderColor, 0.9);
+            gfx.strokeRect(lx - 44, ly - 25, 88, 50);
+        } else if (era.motif === "darcula10") {
+            gfx.fillStyle(0x1e1f22, 0.85);
+            gfx.fillRect(lx - 44, ly - 23, 88, 46);
+            gfx.fillStyle(era.accentColor, 0.95);
+            gfx.fillRect(lx - 44, ly - 23, 6, 46);
+            gfx.lineStyle(1.5, era.borderColor, 0.75);
+            gfx.strokeRect(lx - 44, ly - 23, 88, 46);
+        } else if (era.motif === "fleet20") {
+            gfx.lineStyle(2, era.accentColor, 0.9);
+            gfx.strokeRoundedRect(lx - 45, ly - 23, 90, 46, 10);
+            gfx.fillStyle(era.borderColor, 0.85);
+            gfx.fillCircle(lx + 34, ly - 14, 4);
+        } else if (era.motif === "ai30") {
+            gfx.lineStyle(2, era.accentColor, 0.9);
+            gfx.strokeRect(lx - 44, ly - 23, 88, 46);
+            gfx.lineStyle(2.5, era.borderColor, 0.95);
+            gfx.lineBetween(lx - 48, ly - 12, lx - 48, ly - 27);
+            gfx.lineBetween(lx - 48, ly - 27, lx - 33, ly - 27);
+            gfx.lineBetween(lx + 48, ly + 12, lx + 48, ly + 27);
+            gfx.lineBetween(lx + 48, ly + 27, lx + 33, ly + 27);
+        }
+
+        gfx.lineStyle(1, era.accentColor, 0.35);
+        gfx.beginPath();
+        gfx.moveTo(Math.cos(midAngle) * innerR, Math.sin(midAngle) * innerR);
+        gfx.lineTo(Math.cos(midAngle) * (outerR - 14), Math.sin(midAngle) * (outerR - 14));
+        gfx.strokePath();
+    }
+
+    private createWheel(): void {
+        this.wheelContainer = this.add.container(0, 0);
+        this.wheelRadius = 240;
+
+        this.wheelGlowRing = this.add.graphics();
+        for (const sliceGeo of this.slices) {
+            this.wheelGlowRing.lineStyle(12, sliceGeo.era.accentColor, 0.45);
+            this.wheelGlowRing.beginPath();
+            this.wheelGlowRing.arc(0, 0, this.wheelRadius + 14, sliceGeo.startAngle, sliceGeo.endAngle, false);
+            this.wheelGlowRing.strokePath();
+        }
+        this.wheelContainer.add(this.wheelGlowRing);
+
+        for (const sliceGeo of this.slices) {
+            const { era, startAngle, endAngle, midAngle } = sliceGeo;
+            const span = endAngle - startAngle;
+
+            const slice = this.add.graphics();
+            slice.fillStyle(era.fillColor, 1);
+            slice.beginPath();
+            slice.moveTo(0, 0);
+            slice.arc(0, 0, this.wheelRadius, startAngle, endAngle, false);
+            slice.closePath();
+            slice.fillPath();
+
+            this.drawSliceMotif(slice, era, startAngle, endAngle, midAngle);
+
+            const div = this.add.graphics();
+            div.lineStyle(4, 0x091326, 0.95);
+            div.beginPath();
+            div.moveTo(0, 0);
+            div.lineTo(Math.cos(startAngle) * this.wheelRadius, Math.sin(startAngle) * this.wheelRadius);
+            div.strokePath();
+
+            const spanRatio = span / (TWO_PI / this.slices.length);
+            const fontSize = Math.round(Phaser.Math.Clamp(40 * Math.sqrt(spanRatio), 28, 48));
+            const labelR = this.wheelRadius * Phaser.Math.Clamp(0.67 - (spanRatio - 1) * 0.04, 0.58, 0.72);
+            const tx = Math.cos(midAngle) * labelR;
+            const ty = Math.sin(midAngle) * labelR;
+
+            const lbl = this.add.text(tx, ty, era.year, {
+                fontFamily: FONT,
+                fontSize: `${fontSize}px`,
+                fontStyle: "bold",
+                color: era.textColor,
+                align: "center",
+                stroke: era.strokeColor,
+                strokeThickness: 5,
+            }).setOrigin(0.5).setRotation(midAngle + Math.PI / 2);
+
+            this.wheelContainer.add([slice, div, lbl]);
+
+            const px = Math.cos(startAngle) * (this.wheelRadius - 4);
+            const py = Math.sin(startAngle) * (this.wheelRadius - 4);
+            const peg = this.add.circle(px, py, 6, era.borderColor).setStrokeStyle(2, 0x091326);
+            this.pegDots.push(peg);
+            this.wheelContainer.add(peg);
+        }
+
+        const hub = this.add.circle(0, 0, 30, 0x0b162c).setStrokeStyle(4, 0x7aa2f7);
+        const hubInner = this.add.circle(0, 0, 12, 0x7dcfff);
+        this.wheelContainer.add([hub, hubInner]);
+
+        this.tweens.add({
+            targets: this.wheelContainer,
+            rotation: `+=${TWO_PI}`,
+            duration: 22000,
+            repeat: -1,
+            ease: "Linear",
+        });
+    }
+
+    private createUI(): void {
+        const streak = Number(localStorage.getItem(STREAK_KEY) ?? "0");
+
+        this.titleText = this.add.text(0, 0, "Rusty?", {
+            fontFamily: FONT,
+            fontSize: "40px",
+            fontStyle: "bold",
+            color: "#eef4ff",
+            stroke: "#1d3557",
+            strokeThickness: 8,
+            shadow: { offsetX: 0, offsetY: 4, color: "#040a17", blur: 12, fill: true },
         }).setOrigin(0.5);
-        this.tweens.add({ targets: cur, alpha: 0, duration: 480, yoyo: true, repeat: -1 });
 
-        // Footer
-        this.add.text(W / 2, H - 22, "JetBrains Hackathon  ·  rusty", {
-            fontFamily: FONT, fontSize: "11px", color: "#1e2530",
+        const sc = streak > 0 ? "#73daca" : "#93c5fd";
+        const sm = streak > 0 ? `Streak: ${streak}` : "Experience code in different eras!";
+        this.streakText = this.add.text(0, 0, sm, {
+            fontFamily: FONT,
+            fontSize: "15px",
+            fontStyle: "bold",
+            color: sc,
         }).setOrigin(0.5);
+
+        this.footerText = this.add.text(0, 0, "", {
+            fontFamily: FONT,
+            fontSize: "11px",
+            color: "#64748b",
+        }).setOrigin(0.5);
+
+        this.lbContainer = this.add.container(0, 0);
+        this.lbBg = this.add.graphics();
+        this.lbDivider = this.add.graphics();
+
+        this.lbHeader = this.add.text(0, 0, "TOP SCORES", {
+            fontFamily: FONT,
+            fontSize: "11px",
+            fontStyle: "bold",
+            color: "#7aa2f7",
+            letterSpacing: 3,
+        }).setOrigin(0.5);
+
+        this.lbEmptyText = this.add.text(0, 0, "Loading...", {
+            fontFamily: FONT,
+            fontSize: "12px",
+            color: "#4a6fa5",
+        }).setOrigin(0.5);
+
+        this.lbContainer.add([this.lbBg, this.lbDivider, this.lbHeader, this.lbEmptyText]);
+
+        for (let i = 0; i < 3; i++) {
+            const rank = this.add.text(0, 0, "", {
+                fontFamily: FONT,
+                fontSize: "13px",
+                fontStyle: "bold",
+            }).setOrigin(0, 0.5);
+
+            const name = this.add.text(0, 0, "", {
+                fontFamily: FONT,
+                fontSize: "13px",
+                color: "#eef4ff",
+            }).setOrigin(0, 0.5);
+
+            const score = this.add.text(0, 0, "", {
+                fontFamily: FONT,
+                fontSize: "13px",
+                fontStyle: "bold",
+            }).setOrigin(1, 0.5);
+
+            this.lbRankTexts.push(rank);
+            this.lbNameTexts.push(name);
+            this.lbScoreTexts.push(score);
+            this.lbContainer.add([rank, name, score]);
+        }
+
+        this.fetchLeaderboard();
+    }
+
+    private fetchLeaderboard(): void {
+        getLeaderboard(3).then((scores: LeaderboardEntry[]) => {
+            const medals = ["◈", "◇", "△"];
+            const rankColors = ["#e0af68", "#7dcfff", "#bb9af7"];
+
+            if (scores.length === 0) {
+                this.lbEmptyText.setText("No scores yet — be first!").setVisible(true);
+                for (let i = 0; i < 3; i++) {
+                    this.lbRankTexts[i]?.setText("");
+                    this.lbNameTexts[i]?.setText("");
+                    this.lbScoreTexts[i]?.setText("");
+                }
+                return;
+            }
+
+            this.lbEmptyText.setVisible(false);
+            scores.forEach((entry, i) => {
+                const name = entry.player_name.length > 14
+                    ? entry.player_name.slice(0, 13) + "…"
+                    : entry.player_name;
+                const color = rankColors[i] ?? "#7aa2f7";
+
+                this.lbRankTexts[i]?.setText(medals[i] ?? "•").setColor(color);
+                this.lbNameTexts[i]?.setText(name).setColor(i === 0 ? "#eef4ff" : "#cbd5e1");
+                this.lbScoreTexts[i]?.setText(`${entry.score}`).setColor(color);
+            });
+
+            for (let i = scores.length; i < 3; i++) {
+                this.lbRankTexts[i]?.setText("");
+                this.lbNameTexts[i]?.setText("");
+                this.lbScoreTexts[i]?.setText("");
+            }
+        }).catch(() => {
+            this.lbEmptyText.setText("Leaderboard unavailable").setVisible(true);
+        });
+    }
+
+    private layoutScene(w: number, h: number): void {
+        const isMobile = w < 640;
+
+        this.titleText.setFontSize(isMobile ? "32px" : "48px");
+        this.titleText.setPosition(w / 2, isMobile ? 64 : 76);
+
+        this.streakText.setPosition(w / 2, isMobile ? 102 : 124);
+
+        const maxWheelDiameter = Math.min(w * 0.84, h * 0.46);
+        const targetScale = Phaser.Math.Clamp(maxWheelDiameter / (this.wheelRadius * 2), 0.52, 1.3);
+
+        const wheelY = h * 0.41;
+        this.wheelContainer.setPosition(w / 2, wheelY);
+        this.wheelContainer.setScale(targetScale);
+
+        this.footerText.setPosition(w / 2, h - 20);
+
+        const wheelBottom = wheelY + (this.wheelRadius + 14) * targetScale;
+        const gap = isMobile ? 32 : 44;
+        const cardW = isMobile ? Math.min(w - 32, 300) : 340;
+        const cardH = isMobile ? 116 : 128;
+        const cardX = w / 2;
+        const cardY = wheelBottom + gap + cardH / 2;
+
+        this.lbContainer.setPosition(cardX, cardY);
+
+        this.lbBg.clear();
+        this.lbBg.fillStyle(0x0b162c, 0.88);
+        this.lbBg.fillRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 10);
+        this.lbBg.lineStyle(1.5, 0x7aa2f7, 0.45);
+        this.lbBg.strokeRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 10);
+
+        const headerY = -cardH / 2 + 18;
+        this.lbHeader.setPosition(0, headerY);
+
+        this.lbDivider.clear();
+        this.lbDivider.lineStyle(1, 0x1d3557, 0.9);
+        this.lbDivider.lineBetween(-cardW / 2 + 14, headerY + 14, cardW / 2 - 14, headerY + 14);
+
+        this.lbEmptyText.setPosition(0, 14);
+
+        const rowStartY = headerY + 32;
+        const rowGap = isMobile ? 24 : 26;
+        const padX = cardW / 2 - 18;
+        const fontSize = isMobile ? "12px" : "13px";
+
+        for (let i = 0; i < 3; i++) {
+            const y = rowStartY + i * rowGap;
+            this.lbRankTexts[i]?.setPosition(-padX, y).setFontSize(fontSize);
+            this.lbNameTexts[i]?.setPosition(-padX + 22, y).setFontSize(fontSize);
+            this.lbScoreTexts[i]?.setPosition(padX, y).setFontSize(fontSize);
+        }
+    }
+
+    private getEraAtWheelRotation(wheelRotation: number): string {
+        const localAngleUnderPointer = normalizeAngle(POINTER_ANGLE - wheelRotation);
+        const matched = this.slices.find(
+            (s) => localAngleUnderPointer >= s.startAngle && localAngleUnderPointer < s.endAngle,
+        );
+        return (matched ?? this.slices[this.slices.length - 1]!).era.tag;
+    }
+
+    private startSpin(): void {
+        this.spinning = true;
+        this.tweens.killTweensOf(this.wheelContainer);
+
+        const chosenSlice = this.slices[Phaser.Math.Between(0, this.slices.length - 1)]!;
+        const span = chosenSlice.endAngle - chosenSlice.startAngle;
+        const margin = span * 0.16;
+        const targetSliceAngle = Phaser.Math.FloatBetween(
+            chosenSlice.startAngle + margin,
+            chosenSlice.endAngle - margin,
+        );
+
+        const targetWheelMod = normalizeAngle(POINTER_ANGLE - targetSliceAngle);
+        const curRot = this.wheelContainer.rotation;
+        const curMod = normalizeAngle(curRot);
+        let delta = targetWheelMod - curMod;
+        if (delta < 0) delta += TWO_PI;
+
+        const extraSpins = Phaser.Math.Between(4, 7);
+        const totalDelta = delta + extraSpins * TWO_PI;
+        const finalRot = curRot + totalDelta;
+
+        this.pendingEra = this.getEraAtWheelRotation(finalRot);
+
+        const launchDelta = totalDelta * 0.24;
+        const glideDelta = totalDelta * 0.76;
+        const totalDuration = 4200 + Math.random() * 1300;
+
+        this.tweens.chain({
+            targets: this.wheelContainer,
+            tweens: [
+                {
+                    rotation: curRot + launchDelta,
+                    duration: Math.round(totalDuration * 0.22),
+                    ease: "Cubic.easeIn",
+                },
+                {
+                    rotation: curRot + launchDelta + glideDelta,
+                    duration: Math.round(totalDuration * 0.78),
+                    ease: "Quint.easeOut",
+                    onComplete: () => this.afterSpin(),
+                },
+            ],
+        });
+    }
+
+    private afterSpin(): void {
+        const era = this.pendingEra ?? this.getEraAtWheelRotation(this.wheelContainer.rotation);
+        this.tweens.add({
+            targets: this.wheelContainer,
+            scale: this.wheelContainer.scale * 1.07,
+            duration: 130,
+            yoyo: true,
+            repeat: 2,
+            onComplete: () => {
+                window.location.href = `decade/${era}/`;
+            },
+        });
     }
 }
 
-// ── Game bootstrap ───────────────────────────────────────────────────────────
-const config: Phaser.Types.Core.GameConfig = {
+new Phaser.Game({
     type: Phaser.AUTO,
-    width: W,
-    height: H,
-    backgroundColor: "#0a0a14",
+    width: window.innerWidth,
+    height: window.innerHeight,
+    backgroundColor: "#091326",
     parent: "game",
     scale: {
-        mode: Phaser.Scale.FIT,
+        mode: Phaser.Scale.RESIZE,
         autoCenter: Phaser.Scale.CENTER_BOTH,
     },
     scene: MainScene,
-};
-
-new Phaser.Game(config);
+});

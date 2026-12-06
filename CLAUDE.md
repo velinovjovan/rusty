@@ -1,7 +1,7 @@
 # Rusty — JetBrains Hackathon Web Game
 
 ## Project Overview
-A browser-based game where the player selects one of 7 era-themed coding challenges from a Phaser landing screen and solves a decade-appropriate bug inside an era-accurate IDE interface.
+A browser-based quiz game. The landing screen is a **Wheel of Fortune** (Phaser 3) titled "IDEs of Eras". Clicking the screen spins the wheel, which slows to a stop and picks a random era. The player is then shown a short code snippet in that era's IDE aesthetic and must pick the correct output or error from 4 multiple-choice answers. A correct answer returns the player to the wheel to spin again, incrementing their streak. A wrong answer ends the run and displays the final streak (stored in `localStorage`). The 2030s era has an AI "auto-solve" button.
 
 ## Tech Stack
 - **Frontend**: Phaser 3 (`phaser ^3.90.0`) — 2D canvas game engine
@@ -25,20 +25,23 @@ npm run preview  # preview production build
 
 ## Project Structure
 ```
-index.html           # Phaser landing page — 7 animated era-door cards
+index.html           # Phaser landing page — spinning Wheel of Fortune, "IDEs of Eras" title
 src/
-  main.ts            # Phaser 3 scene: starfield bg, perspective floor, 7 clickable era doors
+  main.ts            # Phaser 3 scene: starfield bg, 7-segment wheel, streak display, click-to-spin
   decade.ts          # fallback era page stub (reads era from pathname, renders minimal page)
   style.css          # minimal body/canvas styles
   challenges/
-    types.ts         # shared Challenge interface
-    70s.ts           # challenge pool — 1970s (MACRO-11, C, 6502, FORTRAN, COBOL)
-    80s.ts           # challenge pool — 1980s (C, Pascal, C-with-classes, Pascal/Tetris, C/ARPANET)
-    90s.ts           # challenge pool — 1990s (Linux, Mosaic, Mario64, CPython, WinRAR)
-  era-70s.ts         # 1970s IDE page (amber phosphor terminal, typewriter boot)
-  era-90s.ts         # 1990s IDE page (Unix green-phosphor OR Windows95/Delphi skin per challenge)
+    types.ts         # shared MCQ Challenge interface (code, question, choices, correctIndex)
+    80s.ts           # 80s challenge pool mirror (MCQ format)
+  era-70s.ts         # 1970s IDE page — amber phosphor terminal, 8 MCQ challenges
+  era-80s.ts         # 1980s IDE page — DOS Borland blue full-screen, 8 MCQ challenges
+  era-90s.ts         # 1990s IDE page — Unix green phosphor terminal, 8 MCQ challenges
+  era-00s.ts         # 2000s IDE page — IntelliJ Classic light Swing, 8 MCQ challenges
+  era-10s.ts         # 2010s IDE page — Darcula dark theme, 8 MCQ challenges
+  era-20s.ts         # 2020s IDE page — JetBrains New UI dark, 8 MCQ challenges
+  era-30s.ts         # 2030s IDE page — AI Studio, 8 MCQ challenges + AI auto-solve button
 {30s,20s,10s,00s,90s,80s,70s}/
-  index.html         # era entry point (70s + 90s use era-specific scripts; others use decade.ts stub)
+  index.html         # era entry point — loads era-specific script
 ```
 
 ---
@@ -152,11 +155,11 @@ interface Challenge {
 - **Pool & implementation**: `src/challenges/90s.ts` (5 challenges) and `src/era-90s.ts` (the dual-skin IDE itself, loaded by `90s/index.html`).
 
 ### 1980s — Real Projects of the Decade
-- **Visual**: Classic Borland-style blue background (`#0000aa`), white/bright-yellow text, top menu bar `File Edit Run Compile Options Debug`, CRT scanline effect via CSS, monospace only. A **per-challenge banner** (e.g. `MS-DOS 2.0 -- MICROSOFT C 3.0`, `TURBO PASCAL 3.0 IDE`, `CFRONT -- "C WITH CLASSES"`, `ELEKTRONIKA 60 -- TURBO PASCAL`, `4.2BSD -- ARPANET GATEWAY`) evokes the real machine/compiler behind that exercise, in the same spirit as the 1970s terminal banners. Status bar at bottom: `F1-Help F2-Save F9-Compile`.
+- **Visual**: an edge-to-edge, full-screen DOS text-mode app, not a centered web "card" - the whole viewport is the classic Borland blue (`#0000aa`) with white/bright-yellow text, CRT scanline overlay, and a very slow, subtle brightness flicker (`@keyframes flicker`, ~6s period) for CRT realism. The editor window is framed with real CP437 box-drawing characters (`╔═[ TITLE ]══...══╗` / `╚═...═╝`, built from a long clipped `═` fill-span rather than CSS corners) with the per-challenge banner embedded directly in the top border, exactly like a real Turbo Pascal window title - plus double-line CSS borders (`border: 5px double`) on the sides. Top menu bar `File Edit Run Compile Options Debug` (mnemonic letters underlined). Status bar at bottom shows the F-keys as small reverse-video badges (black-on-white `F1`/`F2`/`F9` blocks) followed by their labels, e.g. `[F1]Help  [F2]Save  [F9]Compile`. On success/failure the **entire screen** flips to a solid reverse-video takeover (blue for success, red for failure) with its own box-drawing frame - no translucent modal backdrop, since real DOS text mode has no alpha blending. A **per-challenge banner + boot prompt** (e.g. `MS-DOS 2.0 -- MICROSOFT C 3.0` then `C:\>CL HELLO.C`, or `4.2BSD -- ARPANET GATEWAY` then `%cc -o checksum checksum.c`) types in on load and is skippable with any key/click, in the same spirit as the 1970s/1990s banners - each uses the real prompt character of that platform (`C:\>`, `C:\TP>`, `$` for cfront on Unix, `.` for Elektronika 60's RT-11, `%` for 4.2BSD csh). The task briefing itself is shown as a comment written in the challenge's own language (`{ ... }` for Pascal, `/* ... */` for C), so it reads like a note left in the source file rather than a game-UI label.
 - **Language**: the pool spans five real 1980s projects rather than a single language — C (Windows 1.0's Win16 message loop), Pascal (Turbo Pascal), "C with Classes" (Stroustrup's pre-C++ dialect, compiled via cfront), Pascal (the original Tetris, written by Alexey Pajitnov on an Elektronika 60), C (ARPANET-era Internet checksum code, from around the January 1983 NCP→TCP/IP "flag day").
 - **Challenge flavour**: each challenge is a single, self-contained, historically real bug — a missing `DispatchMessage` call in Windows 1.0's message loop (clicks and keys never reach the window procedure), a stray `=` where Turbo Pascal needs `:=`, a "C with Classes" `Stack` constructor that never initializes `top`, an off-by-one `>` vs `>=` wall-collision check in the original Tetris, and a checksum routine that forgets to fold the carry bits back in (RFC 1071).
 - **Reference UI**: Turbo Pascal 3.0 IDE, early Microsoft C / Windows 1.0 SDK, cfront command-line compiler, DOS/Unix terminal sessions.
-- **Pool & implementation**: `src/challenges/80s.ts` (5 challenges, see `src/challenges/types.ts` for the shared `Challenge` shape). IDE implementation (`src/era-80s.ts`, loaded by `80s/index.html`) still TODO on `era/80s`.
+- **Pool & implementation**: `src/challenges/80s.ts` (5 challenges, see `src/challenges/types.ts` for the shared `Challenge` shape) and `src/era-80s.ts` (the IDE itself, loaded by `80s/index.html`).
 
 ### 1970s — Mainframe Terminal / Keypunch Era
 - **Visual**: Pure black bg, amber phosphor text (`#ffb000`), CRT scanline + vignette overlay, blinking timer/cursor. Boot sequence types in character-by-character on load (skippable with any key or click) and shows a **per-challenge system banner** (e.g. `UNIX V6 -- TTY33`, `TSO/ISPF LOGON APPLID(TSO)`, `ATARI VCS DEVELOPMENT TERMINAL`) evoking the real machine behind that exercise. UI chrome (banner, status bar, timer, overlay text) is uppercase-only; the code itself keeps its real-world case, since several pool languages are case-sensitive. Primary interaction is the keyboard (`Ctrl+Enter` to run), with an `EXECUTE` button for usability.
@@ -169,6 +172,5 @@ interface Challenge {
 
 ## Known Issues / TODOs
 - [ ] No `vite.config.ts` — `npm run build` only bundles `index.html`; add multi-page rollup inputs before shipping
-- [ ] Era IDE pages for 80s, 00s, 10s, 20s, 30s still use the `decade.ts` stub
+- [ ] Era IDE pages for 00s, 10s, 20s, 30s still use the `decade.ts` stub
 - [ ] Challenge pools for 00s, 10s, 20s, 30s still TODO
-- [ ] `src/challenges/80s.ts` exists (pool authored) but `src/era-80s.ts` IDE page not yet built

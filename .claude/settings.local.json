@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx tsc *)",
+      "Bash(npm install *)",
+      "Bash(npm run *)",
+      "Bash(npx vite *)",
+      "Bash(node -e ' *)",
+      "Bash(npm prune *)",
+      "Bash(node -e \"const fs = require\\('fs'\\); console.log\\('@babylonjs gone:', !fs.existsSync\\('node_modules/@babylonjs'\\)\\); console.log\\('phaser present:', fs.existsSync\\('node_modules/phaser'\\)\\);\")",
+      "Bash(rm -rf node_modules/@babylonjs)",
+      "Bash(node -e \"const fs = require\\('fs'\\); console.log\\('@babylonjs gone:', !fs.existsSync\\('node_modules/@babylonjs'\\)\\);\")",
+      "Bash(git fetch *)",
+      "Bash(git add *)",
+      "Bash(git commit -m ' *)",
+      "Bash(git merge *)",
+      "Bash(git checkout *)",
+      "Bash(git reset *)"
+    ]
+  }
+}
