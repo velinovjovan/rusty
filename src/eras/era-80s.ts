@@ -1,5 +1,6 @@
 ﻿import "../style.css";
-import { CHALLENGES } from "../challenges/era-80s.ts";
+import { getQuestions, answersOf, isCorrect } from "../lib/quizApi.ts";
+import type { Question, AnswerNumber } from "../lib/quizApi.ts";
 import { showGameOver } from "../gameover.ts";
 import { pushAnswer, clearAnswers } from "../lib/gameSession.ts";
 
@@ -14,7 +15,6 @@ export const ERA_1980_PALETTE = {
 };
 
 const STREAK_KEY = "rusty-streak";
-const challenge = CHALLENGES[Math.floor(Math.random() * CHALLENGES.length)]!;
 const streak = Number(localStorage.getItem(STREAK_KEY) ?? "0");
 if (streak === 0) clearAnswers();
 
@@ -316,9 +316,24 @@ style.textContent = `
 `;
 document.head.appendChild(style);
 
-const keys = ["A", "B", "C", "D"];
+document.body.innerHTML = `<div class="shell"><div class="workspace" style="justify-content:center;align-items:center;flex:1;display:flex"><p>Loading…</p></div></div>`;
 
-document.body.innerHTML = `
+void (async () => {
+    let q: Question;
+    try {
+        const questions = await getQuestions(DECADE);
+        if (questions.length === 0) throw new Error("empty");
+        q = questions[Math.floor(Math.random() * questions.length)]!;
+    } catch {
+        document.body.innerHTML = `<div class="shell"><div class="workspace">Failed to load. <a href="../..">Back</a></div></div>`;
+        return;
+    }
+    const opts = answersOf(q);
+    const correctIdx = q.correct_answer - 1;
+
+    const keys = ["A", "B", "C", "D"];
+
+    document.body.innerHTML = `
   <div class="shell">
     <div class="menu-bar">
       <span class="u">F</span><span>ile</span>
@@ -330,18 +345,18 @@ document.body.innerHTML = `
       <span><span class="u">H</span>elp</span>
     </div>
     <div class="content">
-      ${frameRow(true, challenge.language + " — OUTPUT?")}
+      ${frameRow(true, q.language + " — OUTPUT?")}
       <div class="window-body">
-        <div class="lang-bar">${challenge.language} · ${challenge.id}</div>
-        <p class="question">${escHtml(challenge.question)}</p>
-        <pre class="code">${escHtml(challenge.code)}</pre>
+        <div class="lang-bar">${q.language} · ${q.id}</div>
+        <p class="question">${escHtml(q.question_text)}</p>
+        <pre class="code">${escHtml(q.code)}</pre>
         <div class="timer-wrap">
           <div class="live-dot" id="live-dot" aria-hidden="true"></div>
           <div class="timer-bar-wrap"><div class="timer-bar" id="timer-bar"></div></div>
           <div class="timer-count" id="timer-count">10</div>
         </div>
         <div class="choices">
-          ${challenge.choices.map((c, i) => `
+          ${opts.map((c, i) => `
             <button class="choice-btn" data-idx="${i}">
               <span class="choice-key">${keys[i]}</span>
               <span>${escHtml(c)}</span>
@@ -365,92 +380,94 @@ document.body.innerHTML = `
   </div>
 `;
 
-const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(".choice-btn"));
+    const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(".choice-btn"));
 
-function showOverlay(correct: boolean): void {
-    if (!correct && streak > 0) { showGameOver(streak); return; }
-    const overlay = document.getElementById("overlay")!;
-    const ovTitle = document.getElementById("ov-title")!;
-    const ovMsg = document.getElementById("ov-msg")!;
-    const ovAction = document.getElementById("ov-action")!;
+    function showOverlay(correct: boolean): void {
+        if (!correct && streak > 0) { showGameOver(streak); return; }
+        const overlay = document.getElementById("overlay")!;
+        const ovTitle = document.getElementById("ov-title")!;
+        const ovMsg = document.getElementById("ov-msg")!;
+        const ovAction = document.getElementById("ov-action")!;
 
-    overlay.className = correct ? "success-bg" : "fail-bg";
+        overlay.className = correct ? "success-bg" : "fail-bg";
 
-    if (correct) {
-        const ns = streak + 1;
-        localStorage.setItem(STREAK_KEY, String(ns));
-        ovTitle.textContent = "[ CORRECT! ]";
-        ovTitle.className = "ov-title success";
-        ovMsg.textContent = `Program output verified. Streak: ${ns}`;
-        ovAction.textContent = "SPIN AGAIN!";
-    } else {
-        localStorage.setItem(STREAK_KEY, "0");
-        ovTitle.textContent = "[ WRONG! ]";
-        ovTitle.className = "ov-title fail";
-        ovMsg.textContent = `Your streak was: ${streak}\nCorrect answer: ${challenge.choices[challenge.correctIndex]}`;
-        ovAction.textContent = "START OVER";
-    }
-
-    overlay.removeAttribute("hidden");
-}
-
-const TOTAL_TIME = 20;
-let timeLeft = TOTAL_TIME;
-let timerHandle: number | undefined;
-let answered = false;
-
-function updateTimerDisplay(t: number): void {
-    const countEl = document.getElementById("timer-count")!;
-    const barEl = document.getElementById("timer-bar")!;
-    countEl.textContent = String(t);
-    barEl.style.width = `${(t / TOTAL_TIME) * 100}%`;
-    barEl.style.backgroundColor = t > 3 ? "#22cc22" : t > 1 ? "#cc8800" : "#cc2222";
-}
-
-function stopTimer(): void {
-    if (timerHandle !== undefined) {
-        window.clearInterval(timerHandle);
-        timerHandle = undefined;
-    }
-    document.getElementById("live-dot")?.classList.add("stopped");
-}
-
-function handleTimeout(): void {
-    if (answered) return;
-    answered = true;
-    pushAnswer(DECADE, false);
-    stopTimer();
-    buttons.forEach((b) => { b.disabled = true; });
-    buttons[challenge.correctIndex]?.classList.add("correct-choice");
-    setTimeout(() => { showOverlay(false); }, 300);
-}
-
-function startTimer(): void {
-    updateTimerDisplay(TOTAL_TIME);
-    timerHandle = window.setInterval(() => {
-        timeLeft -= 1;
-        updateTimerDisplay(timeLeft);
-        if (timeLeft <= 0) {
-            window.clearInterval(timerHandle);
-            handleTimeout();
+        if (correct) {
+            const ns = streak + 1;
+            localStorage.setItem(STREAK_KEY, String(ns));
+            ovTitle.textContent = "[ CORRECT! ]";
+            ovTitle.className = "ov-title success";
+            ovMsg.textContent = `Program output verified. Streak: ${ns}`;
+            ovAction.textContent = "SPIN AGAIN!";
+        } else {
+            localStorage.setItem(STREAK_KEY, "0");
+            ovTitle.textContent = "[ WRONG! ]";
+            ovTitle.className = "ov-title fail";
+            const expl = q.explanation ? `\n\n${q.explanation}` : "";
+            ovMsg.textContent = `Your streak was: ${streak}\nCorrect answer: ${opts[correctIdx]}${expl}`;
+            ovAction.textContent = "START OVER";
         }
-    }, 1000);
-}
 
-function handleChoice(idx: number): void {
-    if (answered) return;
-    answered = true;
-    stopTimer();
-    const correct = idx === challenge.correctIndex;
-    pushAnswer(DECADE, correct);
-    buttons.forEach((b) => { b.disabled = true; });
-    buttons[challenge.correctIndex]?.classList.add("correct-choice");
-    if (!correct) buttons[idx]?.classList.add("wrong-choice");
-    setTimeout(() => { showOverlay(correct); }, 1000);
-}
+        overlay.removeAttribute("hidden");
+    }
 
-buttons.forEach((btn, i) => {
-    btn.addEventListener("click", () => { handleChoice(i); });
-});
+    const TOTAL_TIME = 20;
+    let timeLeft = TOTAL_TIME;
+    let timerHandle: number | undefined;
+    let answered = false;
 
-startTimer();
+    function updateTimerDisplay(t: number): void {
+        const countEl = document.getElementById("timer-count")!;
+        const barEl = document.getElementById("timer-bar")!;
+        countEl.textContent = String(t);
+        barEl.style.width = `${(t / TOTAL_TIME) * 100}%`;
+        barEl.style.backgroundColor = t > 3 ? "#22cc22" : t > 1 ? "#cc8800" : "#cc2222";
+    }
+
+    function stopTimer(): void {
+        if (timerHandle !== undefined) {
+            window.clearInterval(timerHandle);
+            timerHandle = undefined;
+        }
+        document.getElementById("live-dot")?.classList.add("stopped");
+    }
+
+    function handleTimeout(): void {
+        if (answered) return;
+        answered = true;
+        pushAnswer(DECADE, false);
+        stopTimer();
+        buttons.forEach((b) => { b.disabled = true; });
+        buttons[correctIdx]?.classList.add("correct-choice");
+        setTimeout(() => { showOverlay(false); }, 300);
+    }
+
+    function startTimer(): void {
+        updateTimerDisplay(TOTAL_TIME);
+        timerHandle = window.setInterval(() => {
+            timeLeft -= 1;
+            updateTimerDisplay(timeLeft);
+            if (timeLeft <= 0) {
+                window.clearInterval(timerHandle);
+                handleTimeout();
+            }
+        }, 1000);
+    }
+
+    function handleChoice(idx: number): void {
+        if (answered) return;
+        answered = true;
+        stopTimer();
+        const correct = isCorrect(q, (idx + 1) as AnswerNumber);
+        pushAnswer(DECADE, correct);
+        buttons.forEach((b) => { b.disabled = true; });
+        buttons[correctIdx]?.classList.add("correct-choice");
+        if (!correct) buttons[idx]?.classList.add("wrong-choice");
+        setTimeout(() => { showOverlay(correct); }, 1000);
+    }
+
+    buttons.forEach((btn, i) => {
+        btn.addEventListener("click", () => { handleChoice(i); });
+    });
+
+    startTimer();
+})();

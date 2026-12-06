@@ -1,5 +1,6 @@
 ﻿import "../style.css";
-import { CHALLENGES } from "../challenges/era-30s.ts";
+import { getQuestions, answersOf, isCorrect } from "../lib/quizApi.ts";
+import type { Question, AnswerNumber } from "../lib/quizApi.ts";
 import { showGameOver } from "../gameover.ts";
 import { pushAnswer, clearAnswers } from "../lib/gameSession.ts";
 
@@ -14,7 +15,6 @@ export const ERA_2030_PALETTE = {
 };
 
 const STREAK_KEY = "rusty-streak";
-const challenge = CHALLENGES[Math.floor(Math.random() * CHALLENGES.length)]!;
 const streak = Number(localStorage.getItem(STREAK_KEY) ?? "0");
 if (streak === 0) clearAnswers();
 
@@ -161,77 +161,6 @@ style.textContent = `
     letter-spacing: 0.12em;
   }
   .s-meta strong { color: #c9e8ef; font-size: 12px; font-weight: 500; }
-  .ai-section {
-    margin-top: 20px;
-    padding-top: 16px;
-    border-top: 1px solid #2a4a56;
-  }
-  .ai-heading {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    color: #8cecff;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    margin-bottom: 10px;
-  }
-  .ai-spark { color: var(--cyan); font-size: 16px; }
-  .ai-status {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--muted);
-    font-size: 10px;
-    margin-bottom: 10px;
-  }
-  .ai-status::before {
-    content: "";
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: #5ae6a8;
-    box-shadow: 0 0 7px #5ae6a8;
-    flex-shrink: 0;
-  }
-  .hint-card {
-    padding: 10px 12px;
-    border: 1px solid rgba(0, 212, 255, 0.24);
-    border-radius: 5px;
-    background: rgba(0, 0, 0, 0.42);
-    color: #9dc2cf;
-    font-size: 12px;
-    line-height: 1.55;
-    margin-bottom: 10px;
-  }
-  .hint-label {
-    display: block;
-    margin-bottom: 5px;
-    color: #547b89;
-    font: 9px ui-monospace, monospace;
-    letter-spacing: 0.15em;
-  }
-  .ai-solve-btn {
-    display: flex;
-    width: 100%;
-    min-height: 42px;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    border: 1px solid #1a7a90;
-    border-radius: 6px;
-    background: rgba(0, 212, 255, 0.09);
-    color: #68d8f0;
-    cursor: pointer;
-    font: 600 12px "Inter", system-ui, sans-serif;
-  }
-  .ai-solve-btn:hover:not(:disabled) {
-    border-color: var(--cyan);
-    background: rgba(0, 212, 255, 0.16);
-    color: #eafaff;
-  }
-  .ai-solve-btn:disabled { opacity: 0.45; cursor: default; }
-  .mobile-ai-bar { display: none; }
   .main {
     flex: 1;
     min-width: 0;
@@ -467,26 +396,27 @@ style.textContent = `
       grid-template-columns: 1fr;
       gap: 7px;
     }
-    .mobile-ai-bar {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      padding: 10px;
-      border: 1px solid rgba(0, 212, 255, 0.25);
-      border-radius: 7px;
-      background: rgba(0, 212, 255, 0.04);
-    }
-    .mobile-ai-bar .hint-card {
-      margin-bottom: 0;
-      font-size: 11px;
-    }
   }
 `;
 document.head.appendChild(style);
 
-const keys = ["A", "B", "C", "D"];
+document.body.innerHTML = `<div class="shell"><div class="workspace" style="justify-content:center;align-items:center;flex:1;display:flex"><p>Loading…</p></div></div>`;
 
-document.body.innerHTML = `
+void (async () => {
+    let q: Question;
+    try {
+        const questions = await getQuestions(DECADE);
+        if (questions.length === 0) throw new Error("empty");
+        q = questions[Math.floor(Math.random() * questions.length)]!;
+    } catch {
+        document.body.innerHTML = `<div class="shell"><div class="workspace">Failed to load. <a href="../..">Back</a></div></div>`;
+        return;
+    }
+    const opts = answersOf(q);
+    const correctIdx = q.correct_answer - 1;
+    const keys = ["A", "B", "C", "D"];
+
+    document.body.innerHTML = `
   <div class="shell">
     <header class="topbar">
       <div class="brand"><span class="brand-mark" aria-hidden="true">AI</span>JetBrains AI Studio</div>
@@ -496,59 +426,43 @@ document.body.innerHTML = `
     </header>
     <div class="workspace">
       <aside class="sidebar" aria-label="AI panel">
-        <p class="s-eyebrow">2030s · AI-assisted</p>
+        <p class="s-eyebrow">2030s · Natural language</p>
         <h1 class="s-title">Trust, but verify.</h1>
         <div class="challenge-card">
           <p class="c-label">CHALLENGE</p>
-          <p class="c-desc">${escHtml(challenge.question)}</p>
+          <p class="c-desc">${escHtml(q.question_text)}</p>
         </div>
         <div class="s-meta">
-          <span>LANGUAGE</span><strong>${challenge.language}</strong>
-          <span>ID</span><strong>${challenge.id}</strong>
-        </div>
-        <div class="ai-section">
-          <div class="ai-heading"><span class="ai-spark">✳</span> AI Assistant</div>
-          <div class="ai-status">Model online · local inference</div>
-          <div class="hint-card">
-            <span class="hint-label">MODEL HINT</span>
-            ${escHtml(challenge.aiHint)}
-          </div>
-          <button class="ai-solve-btn ai-solve-trigger" type="button">✦ Let AI answer for me</button>
+          <span>LANGUAGE</span><strong>${q.language}</strong>
+          <span>ID</span><strong>${q.id}</strong>
         </div>
       </aside>
       <main class="main">
         <div class="ed-header">
-          <div class="file-tab"><span>Py</span><span>${challenge.id}.py4</span></div>
+          <div class="file-tab"><span>Py</span><span>${q.id}.py4</span></div>
           <span class="streak-badge${streak > 0 ? " hot" : ""}">Streak: ${streak}</span>
         </div>
-        <pre class="code">${escHtml(challenge.code)}</pre>
+        <pre class="code">${escHtml(q.code)}</pre>
         <div class="mcq-panel">
-          <p class="question">${escHtml(challenge.question)}</p>
+          <p class="question">${escHtml(q.question_text)}</p>
           <div class="timer-wrap">
             <div class="live-dot" id="live-dot" aria-hidden="true"></div>
             <div class="timer-bar-wrap"><div class="timer-bar" id="timer-bar"></div></div>
             <div class="timer-count" id="timer-count">5</div>
           </div>
           <div class="choices">
-            ${challenge.choices.map((c, i) => `
+            ${opts.map((c, i) => `
               <button class="choice-btn" data-idx="${i}">
                 <span class="choice-key">${keys[i]}</span>
                 <span>${escHtml(c)}</span>
               </button>`).join("")}
           </div>
-          <div class="mobile-ai-bar" aria-label="Mobile AI Assistant">
-            <div class="hint-card">
-              <span class="hint-label">✳ AI HINT</span>
-              ${escHtml(challenge.aiHint)}
-            </div>
-            <button class="ai-solve-btn ai-solve-trigger" type="button">✦ Let AI answer for me</button>
-          </div>
         </div>
       </main>
     </div>
     <footer class="statusbar">
-      <span>${challenge.language} · AI Studio 2034.09</span>
-      <span>${challenge.id}</span>
+      <span>${q.language} · AI Studio 2034.09</span>
+      <span>${q.id}</span>
     </footer>
   </div>
   <div id="overlay" hidden>
@@ -561,112 +475,93 @@ document.body.innerHTML = `
   </div>
 `;
 
-const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(".choice-btn"));
-const aiSolveBtns = Array.from(document.querySelectorAll<HTMLButtonElement>(".ai-solve-trigger"));
+    const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(".choice-btn"));
 
-function setAiButtonsDisabled(disabled: boolean): void {
-    aiSolveBtns.forEach((b) => { b.disabled = disabled; });
-}
+    const TOTAL_TIME = 13;
+    let timeLeft = TOTAL_TIME;
+    let timerHandle: number | undefined;
+    let answered = false;
 
-const TOTAL_TIME = 13;
-let timeLeft = TOTAL_TIME;
-let timerHandle: number | undefined;
-let answered = false;
-
-function updateTimerDisplay(t: number): void {
-    const countEl = document.getElementById("timer-count")!;
-    const barEl = document.getElementById("timer-bar")!;
-    countEl.textContent = String(t);
-    barEl.style.width = `${(t / TOTAL_TIME) * 100}%`;
-    barEl.style.backgroundColor = t > 3 ? "#22cc22" : t > 1 ? "#cc8800" : "#cc2222";
-}
-
-function stopTimer(): void {
-    if (timerHandle !== undefined) {
-        window.clearInterval(timerHandle);
-        timerHandle = undefined;
+    function updateTimerDisplay(t: number): void {
+        const countEl = document.getElementById("timer-count")!;
+        const barEl = document.getElementById("timer-bar")!;
+        countEl.textContent = String(t);
+        barEl.style.width = `${(t / TOTAL_TIME) * 100}%`;
+        barEl.style.backgroundColor = t > 3 ? "#22cc22" : t > 1 ? "#cc8800" : "#cc2222";
     }
-    document.getElementById("live-dot")?.classList.add("stopped");
-}
 
-function handleTimeout(): void {
-    if (answered) return;
-    answered = true;
-    pushAnswer(DECADE, false);
-    stopTimer();
-    buttons.forEach((b) => { b.disabled = true; });
-    setAiButtonsDisabled(true);
-    buttons[challenge.correctIndex]?.classList.add("correct-choice");
-    setTimeout(() => { showOverlay(false); }, 300);
-}
-
-function startTimer(): void {
-    updateTimerDisplay(TOTAL_TIME);
-    timerHandle = window.setInterval(() => {
-        timeLeft -= 1;
-        updateTimerDisplay(timeLeft);
-        if (timeLeft <= 0) {
+    function stopTimer(): void {
+        if (timerHandle !== undefined) {
             window.clearInterval(timerHandle);
-            handleTimeout();
+            timerHandle = undefined;
         }
-    }, 1000);
-}
-
-function showOverlay(correct: boolean): void {
-    if (!correct && streak > 0) { showGameOver(streak); return; }
-    const overlay = document.getElementById("overlay")!;
-    const ovEyeb = document.getElementById("ov-eyebrow")!;
-    const ovTitle = document.getElementById("ov-title")!;
-    const ovMsg = document.getElementById("ov-msg")!;
-    const ovAction = document.getElementById("ov-action")!;
-    if (correct) {
-        const ns = streak + 1;
-        localStorage.setItem(STREAK_KEY, String(ns));
-        ovEyeb.textContent = "✓ PATCH VERIFIED";
-        ovTitle.textContent = "Correct!";
-        ovTitle.className = "ov-title";
-        ovMsg.textContent = `Streak: ${ns}`;
-        ovAction.textContent = "Spin again →";
-    } else {
-        localStorage.setItem(STREAK_KEY, "0");
-        ovEyeb.textContent = "✗ REJECTED";
-        ovTitle.textContent = "Wrong answer.";
-        ovTitle.className = "ov-title fail";
-        ovMsg.textContent = `Your streak was: ${streak}\nCorrect: ${challenge.choices[challenge.correctIndex]}`;
-        ovAction.textContent = "Start over →";
+        document.getElementById("live-dot")?.classList.add("stopped");
     }
-    overlay.removeAttribute("hidden");
-}
 
-function handleChoice(idx: number): void {
-    if (answered) return;
-    answered = true;
-    stopTimer();
-    setAiButtonsDisabled(true);
-    const correct = idx === challenge.correctIndex;
-    pushAnswer(DECADE, correct);
-    buttons.forEach((b) => { b.disabled = true; });
-    buttons[challenge.correctIndex]?.classList.add("correct-choice");
-    if (!correct) buttons[idx]?.classList.add("wrong-choice");
-    setTimeout(() => { showOverlay(correct); }, 1000);
-}
+    function handleTimeout(): void {
+        if (answered) return;
+        answered = true;
+        pushAnswer(DECADE, false);
+        stopTimer();
+        buttons.forEach((b) => { b.disabled = true; });
+        buttons[correctIdx]?.classList.add("correct-choice");
+        setTimeout(() => { showOverlay(false); }, 300);
+    }
 
-aiSolveBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
+    function startTimer(): void {
+        updateTimerDisplay(TOTAL_TIME);
+        timerHandle = window.setInterval(() => {
+            timeLeft -= 1;
+            updateTimerDisplay(timeLeft);
+            if (timeLeft <= 0) {
+                window.clearInterval(timerHandle);
+                handleTimeout();
+            }
+        }, 1000);
+    }
+
+    function showOverlay(correct: boolean): void {
+        if (!correct && streak > 0) { showGameOver(streak); return; }
+        const overlay = document.getElementById("overlay")!;
+        const ovEyeb = document.getElementById("ov-eyebrow")!;
+        const ovTitle = document.getElementById("ov-title")!;
+        const ovMsg = document.getElementById("ov-msg")!;
+        const ovAction = document.getElementById("ov-action")!;
+        if (correct) {
+            const ns = streak + 1;
+            localStorage.setItem(STREAK_KEY, String(ns));
+            ovEyeb.textContent = "✓ PATCH VERIFIED";
+            ovTitle.textContent = "Correct!";
+            ovTitle.className = "ov-title";
+            ovMsg.textContent = `Streak: ${ns}`;
+            ovAction.textContent = "Spin again →";
+        } else {
+            localStorage.setItem(STREAK_KEY, "0");
+            ovEyeb.textContent = "✗ REJECTED";
+            ovTitle.textContent = "Wrong answer.";
+            ovTitle.className = "ov-title fail";
+            const expl = q.explanation ? `\n\n${q.explanation}` : "";
+            ovMsg.textContent = `Your streak was: ${streak}\nCorrect: ${opts[correctIdx]}${expl}`;
+            ovAction.textContent = "Start over →";
+        }
+        overlay.removeAttribute("hidden");
+    }
+
+    function handleChoice(idx: number): void {
         if (answered) return;
         answered = true;
         stopTimer();
-        setAiButtonsDisabled(true);
-        buttons[challenge.correctIndex]?.classList.add("correct-choice");
-        setTimeout(() => {
-            buttons.forEach((b) => { b.disabled = true; });
-            showOverlay(true);
-        }, 900);
+        const correct = isCorrect(q, (idx + 1) as AnswerNumber);
+        pushAnswer(DECADE, correct);
+        buttons.forEach((b) => { b.disabled = true; });
+        buttons[correctIdx]?.classList.add("correct-choice");
+        if (!correct) buttons[idx]?.classList.add("wrong-choice");
+        setTimeout(() => { showOverlay(correct); }, 1000);
+    }
+
+    buttons.forEach((btn, i) => {
+        btn.addEventListener("click", () => { handleChoice(i); });
     });
-});
 
-buttons.forEach((btn, i) => {
-    btn.addEventListener("click", () => { handleChoice(i); });
-});
-
-startTimer();
+    startTimer();
+})();

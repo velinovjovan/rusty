@@ -221,6 +221,8 @@ class MainScene extends Phaser.Scene {
     private lbScoreTexts: Phaser.GameObjects.Text[] = [];
     private lbEmptyText!: Phaser.GameObjects.Text;
 
+    private wheelPointer!: Phaser.GameObjects.Graphics;
+
     private qrLeft!: Phaser.GameObjects.Container;
     private qrRight!: Phaser.GameObjects.Container;
 
@@ -230,6 +232,9 @@ class MainScene extends Phaser.Scene {
     private codeTokens: FloatingToken[] = [];
     private floatingIdes: FloatingIde[] = [];
     private floatingGlyphs: FloatingGlyph[] = [];
+    private klik!: Phaser.Sound.BaseSound;
+    private lastWheelRotation = 0;
+
     private spinning = false;
     private pendingEra: string | null = null;
     private wheelRadius = 240;
@@ -240,12 +245,14 @@ class MainScene extends Phaser.Scene {
 
     preload(): void {
         this.load.image("qrcode", "qrcode.png");
+        this.load.audio("klik", "sounds/klik.mp3");
     }
 
     create(): void {
         this.createDarkBlueBackdrop();
         this.createFloatingBackgroundItems();
         this.createWheel();
+        this.createWheelPointer();
         this.createUI();
         this.createQRPanels();
         this.layoutScene(this.scale.width, this.scale.height);
@@ -257,6 +264,9 @@ class MainScene extends Phaser.Scene {
         this.input.on("pointerdown", () => {
             if (!this.spinning && !this.overStatsLink) this.startSpin();
         });
+
+        this.klik = this.sound.add("klik");
+        this.lastWheelRotation = this.wheelContainer.rotation;
     }
 
     update(time: number, delta: number): void {
@@ -316,6 +326,21 @@ class MainScene extends Phaser.Scene {
         if (this.wheelGlowRing) {
             this.wheelGlowRing.rotation -= 0.24 * dt;
         }
+
+        // play a click whenever a slice edge sweeps past the pointer
+        const curRot = this.wheelContainer.rotation;
+        const prevRot = this.lastWheelRotation;
+        if (curRot !== prevRot) {
+            for (const slice of this.slices) {
+                const prevPos = slice.startAngle + prevRot - POINTER_ANGLE;
+                const curPos  = slice.startAngle + curRot  - POINTER_ANGLE;
+                if (Math.floor(curPos / TWO_PI) !== Math.floor(prevPos / TWO_PI)) {
+                    this.klik.play();
+                    break; // one click per frame maximum
+                }
+            }
+        }
+        this.lastWheelRotation = curRot;
     }
 
     private createDarkBlueBackdrop(): void {
@@ -601,6 +626,30 @@ class MainScene extends Phaser.Scene {
         });
     }
 
+    private createWheelPointer(): void {
+        this.wheelPointer = this.add.graphics();
+
+        // soft cyan glow behind the arrow
+        this.wheelPointer.fillStyle(0x7dcfff, 0.2);
+        this.wheelPointer.fillTriangle(-18, -20, 18, -20, 0, 14);
+
+        // white arrow body
+        this.wheelPointer.fillStyle(0xeef4ff, 1);
+        this.wheelPointer.fillTriangle(-13, -16, 13, -16, 0, 10);
+        this.wheelPointer.lineStyle(2, 0x091326, 0.85);
+        this.wheelPointer.strokeTriangle(-13, -16, 13, -16, 0, 10);
+
+        // pin circle at the top
+        this.wheelPointer.fillStyle(0xeef4ff, 1);
+        this.wheelPointer.fillCircle(0, -23, 5);
+        this.wheelPointer.lineStyle(2, 0x091326, 0.85);
+        this.wheelPointer.strokeCircle(0, -23, 5);
+
+        // stem
+        this.wheelPointer.lineStyle(2.5, 0xeef4ff, 1);
+        this.wheelPointer.lineBetween(0, -18, 0, -16);
+    }
+
     private createUI(): void {
         const streak = Number(localStorage.getItem(STREAK_KEY) ?? "0");
 
@@ -818,6 +867,7 @@ class MainScene extends Phaser.Scene {
         const wheelY = h * 0.46;
         this.wheelContainer.setPosition(w / 2, wheelY);
         this.wheelContainer.setScale(targetScale);
+        this.wheelPointer.setPosition(w / 2, wheelY - (this.wheelRadius + 14) * targetScale);
 
         this.footerText.setPosition(w / 2, h - 20);
 

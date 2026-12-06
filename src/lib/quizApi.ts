@@ -25,6 +25,42 @@ export type GameWithResults = {
     game_era_results: EraResult[];
 };
 export type NewRunRow = { id: number; player_name: string; score: number; hidden: boolean; created_at: string };
+export type AnswerNumber = 1 | 2 | 3 | 4;
+export type Question = {
+    id: number;
+    decade: number;
+    language: string;
+    question_text: string;
+    code: string;
+    answer_1: string;
+    answer_2: string;
+    answer_3: string;
+    answer_4: string;
+    correct_answer: AnswerNumber;
+    explanation: string | null;
+};
+
+// ---------- Questions ----------
+/** All questions ordered by decade then id. Pass a decade to filter to one era. */
+export async function getQuestions(decade?: number): Promise<Question[]> {
+    let query = supabase
+        .from("questions")
+        .select("id, decade, language, question_text, code, answer_1, answer_2, answer_3, answer_4, correct_answer, explanation");
+    if (decade !== undefined) query = query.eq("decade", decade);
+    const { data, error } = await query.order("decade").order("id");
+    if (error) throw error;
+    return (data ?? []) as Question[];
+}
+
+/** The four answer options in stored order. Index i corresponds to answer number i+1. */
+export function answersOf(q: Question): [string, string, string, string] {
+    return [q.answer_1, q.answer_2, q.answer_3, q.answer_4];
+}
+
+/** True when the player's 1-based choice matches the stored correct_answer. */
+export function isCorrect(q: Question, chosen: AnswerNumber): boolean {
+    return chosen === q.correct_answer;
+}
 
 // ---------- Saving a run ----------
 export class SaveRunError extends Error {

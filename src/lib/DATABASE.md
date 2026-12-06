@@ -1,10 +1,10 @@
 # Database guide — "Programming Through the Decades" quiz
 
-**For: the AI assistant working on the app's code.** You already know the app. This document tells you exactly how the app must talk to the database. Treat it as a contract: don't invent tables, columns or write paths that aren't described here. The source of truth for the schema is `supabase_schema.sql`.
+**For: the AI assistant working on the app's code.** You already know the app. This document tells you exactly how the app must talk to the database. Treat it as a contract: don't invent tables, columns or write paths that aren't described here. The source of truth for the schema is `supabase_schema.sql`. The questions come from a spreadsheet and are loaded with `questions_import.sql` (see section 6).
 
 ---
 
-## 1. The six rules
+## 1. The seven rules
 
 1. **There is exactly one write: `supabase.rpc('submit_game', …)`, called once when a run ends.** It saves the game *and* the per-decade results in one transaction.
 2. **Never use `.insert()`, `.update()`, `.delete()` or `.upsert()`.** They fail by design with Postgres error `42501 permission denied`. Row Level Security plus revoked privileges allow the browser to read only. Don't "fix" this by adding policies or grants.
@@ -12,6 +12,7 @@
 4. **Eras are identified by `decade`, a `smallint` like `1970`, `1980`, …** It's a number, not a string like `'1970s'`. Don't hardcode the list; read it from `eras`. Every decade the app's questions use must exist in `eras`.
 5. **Per-decade statistics are never saved separately.** The `era_stats` view computes them from the run results. Read the view; don't aggregate on the client.
 6. **The app uses only the anon/publishable key** through the existing `createClient` setup. Never put a `service_role`/secret key in frontend code, because it bypasses all security.
+7. **Questions live in the `questions` table.** Load them with `getQuestions()` and don't keep a hardcoded copy in the app. `correct_answer` is **1-based** (1–4), not a 0-based array index.
 
 ---
 
@@ -23,8 +24,29 @@
 
 | column | type | notes |
 |---|---|---|
-| `decade` | `smallint` PK | multiple of 10, e.g. `1970`. The intended set is 1970–2030 |
+| `decade` | `smallint` PK | multiple of 10, e.g. `1970`. The current set is 1970–2030, and every one of these decades has questions |
 | `name` | `text` | display label, e.g. `'1970-e'` |
+
+**`questions`**: the quiz content. Each question is existence-dependent on its era: it can't exist without one, and deleting an era deletes its questions.
+
+| column | type | notes |
+|---|---|---|
+| `id` | `integer` identity PK | stable ids 1–105 come from the spreadsheet; questions added later continue from 106 |
+| `decade` | `smallint` FK → `eras.decade` | `not null`, `on delete cascade` |
+| `question_text` | `text` | e.g. `'What does this code print?'` |
+| `code` | `text` | the code snippet. **Multi-line, with meaningful indentation**; render it in `<pre><code>` |
+| `answer_1` … `answer_4` | `text` | the four options, all non-empty and all different |
+| `correct_answer` | `smallint` | **1–4**, the position of the correct option |
+| `language` | `text` | display name of the snippet's language (see below) |
+| `explanation` | `text`, nullable | why the answer is correct; show it after the player answers |
+
+The current content is 105 questions, 15 per decade, all in English. Each decade uses one language:
+
+| decade | 1970 | 1980 | 1990 | 2000 | 2010 | 2020 | 2030 |
+|---|---|---|---|---|---|---|---|
+| `language` | `Assembly (x86)` | `Pascal` | `C` | `Java` | `Kotlin` | `Python` | `Natural language` |
+
+In the 2030 questions, the `code` is written in plain English sentences instead of a programming language.
 
 **`games`**: one row per finished run.
 
@@ -71,7 +93,7 @@ submit_game(p_player_name text, p_score integer, p_results jsonb) returns jsonb
 
 | object | anon / authenticated |
 |---|---|
-| `eras`, `game_era_results`, `leaderboard`, `era_stats` | SELECT |
+| `eras`, `questions`, `game_era_results`, `leaderboard`, `era_stats` | SELECT |
 | `games` | SELECT (non-hidden rows only) |
 | `submit_game` | EXECUTE |
 | everything else | denied |
@@ -80,8 +102,8 @@ submit_game(p_player_name text, p_score integer, p_results jsonb) returns jsonb
 
 ## 3. Lifecycle of a run
 
-1. **Start:** optionally call `getEras()` to know which decades exist, for example when picking questions.
-2. **During the run:** push `{ decade, correct }` into an in-memory array after each answer.
+1. **Start:** call `getQuestions()` once. It returns all questions in a single small request. Pick the questions for the run the way the app already does; each question carries its `decade`. `getEras()` is available if the app needs the era labels.
+2. **During the run:** show `question_text`, `code` and the four options from `answersOf(q)`. When the player picks option number `chosen` (1–4), use `isCorrect(q, chosen)`, push `{ decade: q.decade, correct }` into an in-memory array, and show `q.explanation` if it isn't `null`.
 3. **End:** compute the score as the app already does, then call `saveRun(name, score, answers)`. It returns `{ game_id, rank, total_players }`.
 4. **Results screen:** show the rank. Optionally call `getGame(game_id)` to show the per-decade breakdown.
 5. **Leaderboard screen:** call `getLeaderboard()`, and optionally `subscribeToNewRuns()` to refresh it live.
@@ -118,6 +140,41 @@ export type GameWithResults = {
   game_era_results: EraResult[]
 }
 export type NewRunRow = { id: number; player_name: string; score: number; hidden: boolean; created_at: string }
+export type AnswerNumber = 1 | 2 | 3 | 4
+export type Question = {
+  id: number
+  decade: number
+  language: string // display name, e.g. 'Assembly (x86)', 'Pascal', 'Natural language'
+  question_text: string
+  code: string // multi-line snippet: render in <pre> to keep newlines and indentation
+  answer_1: string
+  answer_2: string
+  answer_3: string
+  answer_4: string
+  correct_answer: AnswerNumber // 1-based position of the correct answer
+  explanation: string | null // shown after answering; may be missing
+}
+
+// ---------- Questions ----------
+/** All questions, ordered by decade then id. Pass a decade to get only that era. */
+export async function getQuestions(decade?: number): Promise<Question[]> {
+  let query = supabase
+    .from('questions')
+    .select('id, decade, language, question_text, code, answer_1, answer_2, answer_3, answer_4, correct_answer, explanation')
+  if (decade !== undefined) query = query.eq('decade', decade)
+  const { data, error } = await query.order('decade').order('id')
+  if (error) throw error
+  return (data ?? []) as Question[]
+}
+
+/** The four options in stored order: index i is answer number i + 1. */
+export function answersOf(q: Question): [string, string, string, string] {
+  return [q.answer_1, q.answer_2, q.answer_3, q.answer_4]
+}
+
+export function isCorrect(q: Question, chosen: AnswerNumber): boolean {
+  return chosen === q.correct_answer
+}
 
 // ---------- Saving a run ----------
 export class SaveRunError extends Error {
@@ -225,12 +282,19 @@ export function subscribeToNewRuns(onNewRun: (row: NewRunRow) => void): () => vo
 }
 ```
 
-### Usage at the end of a run
+### Usage during and at the end of a run
 
 ```ts
-const answers: Answer[] = []          // filled during the run:
-answers.push({ decade: q.decade, correct: chosen === q.correctIndex })
+const questions = await getQuestions()   // once, at startup
+// ... pick the questions for this run ...
 
+const answers: Answer[] = []
+// when the player picks option `chosen` (1-4) for question `q`:
+const correct = isCorrect(q, chosen)
+answers.push({ decade: q.decade, correct })
+// then show q.explanation (if not null)
+
+// at the end of the run:
 try {
   const { rank, total_players } = await saveRun(playerName, score, answers)
   showResult(`You're #${rank} of ${total_players}!`)
@@ -266,6 +330,15 @@ try {
 - **Hidden games:** after an admin hides a game, it disappears from every read. `getGame` returns `null` for it, and it is excluded from `rank` / `total_players`.
 - **Realtime** delivers only rows the client is allowed to SELECT, and it only works after the publication line above has been run once in the SQL editor.
 
+### Questions
+
+- **`correct_answer` is 1-based.** With `const opts = answersOf(q)`, the correct text is `opts[q.correct_answer - 1]`. If the app shuffles the options for display, keep track of each option's original number (1–4) and compare that number, not the on-screen position.
+- **`code` needs whitespace preserved.** It contains newlines and indentation (Pascal blocks, Python, Kotlin), so render it in `<pre><code>` or with CSS `white-space: pre`. It can contain characters like `$`, `\0`, `<` and `"`, so render it as text, never as HTML.
+- **`language` holds display names, not syntax-highlighter ids.** Map them in the app. For highlight.js: `Assembly (x86)` → `x86asm`, `Pascal` → `delphi`, `C` → `c`, `Java` → `java`, `Kotlin` → `kotlin`, `Python` → `python`, `Natural language` → `plaintext`. Fall back to `plaintext` for unknown values, because new languages can appear when the spreadsheet changes.
+- **`explanation` can be `null`.** Hide the explanation area in that case.
+- **The correct answers are public.** Anyone can read `correct_answer` with the browser's DevTools. That's accepted for a job-fair stand. Don't try to obfuscate it on the client; hiding it properly would need a server-side check (a new RPC), and that's a decision for the human.
+- Don't assume exactly 15 questions per decade or ids 1–105. Admins can add or remove questions at any time.
+
 ---
 
 ## 6. Out of scope for the app (admin tasks, done in the Supabase SQL editor)
@@ -277,13 +350,24 @@ update public.games set hidden = true where id = 42;
 -- add or rename a decade
 insert into public.eras (decade, name) values (2040, '2040-e');
 
+-- delete one question
+delete from public.questions where id = 42;
+
 -- wipe all runs after an event (resets ids too)
 truncate public.games restart identity cascade;
 ```
 
+**Updating the questions.** The questions are maintained in a spreadsheet, "Pitalice kroz decenije – Questions", with the columns `id, language, code, a, b, c, d, correct (A–D), explanation, question, decade ('1970s')`. To apply changes:
+
+1. Export the sheet as CSV.
+2. Run `python3 csv_to_sql.py questions.csv questions_import.sql "<sheet name>"`. The script validates every row against the database rules before generating any SQL: distinct and non-empty answers, `correct` between A and D, a valid decade.
+3. Run `questions_import.sql` in the SQL editor. It runs in a single transaction and **upserts by `id`**, so changed questions are updated and new ones inserted. It also adds any missing era, removes the spreadsheet's `'` prefix from negative numbers, and moves the id counter past the highest imported id.
+
+The import never deletes anything. A question removed from the spreadsheet stays in the database until it's deleted with the SQL above.
+
 ## 7. If the app ever needs to save something new
 
-Example: an email for a prize draw. **Do not** enable `.insert()` from the browser. Follow the same pattern as `submit_game`, and agree on the schema change with the human first:
+Examples: an email for a prize draw, or a log of every answer with a `question_id` so you can find the hardest questions. **Do not** enable `.insert()` from the browser. Follow the same pattern as `submit_game`, and agree on the schema change with the human first:
 
 1. Create a new table with `enable row level security`, add **no** insert/update/delete policies, and run `revoke all … from anon, authenticated`.
 2. Write a `security definer` function with `set search_path = ''` that validates the input and inserts the row.

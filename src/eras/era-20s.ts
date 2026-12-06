@@ -1,5 +1,6 @@
 ﻿import "../style.css";
-import { CHALLENGES } from "../challenges/era-20s.ts";
+import { getQuestions, answersOf, isCorrect } from "../lib/quizApi.ts";
+import type { Question, AnswerNumber } from "../lib/quizApi.ts";
 import { showGameOver } from "../gameover.ts";
 import { pushAnswer, clearAnswers } from "../lib/gameSession.ts";
 
@@ -15,7 +16,6 @@ export const ERA_2020_PALETTE = {
 
 const STREAK_KEY = "rusty-streak";
 const TOTAL_TIME = 13;
-const challenge = CHALLENGES[Math.floor(Math.random() * CHALLENGES.length)]!;
 const streak = Number(localStorage.getItem(STREAK_KEY) ?? "0");
 if (streak === 0) clearAnswers();
 
@@ -386,9 +386,24 @@ style.textContent = `
 `;
 document.head.appendChild(style);
 
-const keys = ["A", "B", "C", "D"];
+document.body.innerHTML = `<div class="ide"><div class="workspace" style="justify-content:center;align-items:center;flex:1;display:flex"><p>Loading…</p></div></div>`;
 
-document.body.innerHTML = `
+void (async () => {
+    let q: Question;
+    try {
+        const questions = await getQuestions(DECADE);
+        if (questions.length === 0) throw new Error("empty");
+        q = questions[Math.floor(Math.random() * questions.length)]!;
+    } catch {
+        document.body.innerHTML = `<div class="ide"><div class="workspace">Failed to load. <a href="../..">Back</a></div></div>`;
+        return;
+    }
+    const opts = answersOf(q);
+    const correctIdx = q.correct_answer - 1;
+
+    const keys = ["A", "B", "C", "D"];
+
+    document.body.innerHTML = `
   <div class="ide">
     <header class="topbar">
       <div class="brand"><span class="brand-mark" aria-hidden="true">Kt</span>IntelliJ IDEA New UI</div>
@@ -402,28 +417,28 @@ document.body.innerHTML = `
         <h1 class="s-title">What's the output?</h1>
         <div class="challenge-card">
           <p class="c-label">CHALLENGE</p>
-          <p class="c-desc">${escHtml(challenge.question)}</p>
+          <p class="c-desc">${escHtml(q.question_text)}</p>
         </div>
         <div class="s-meta">
-          <span>LANGUAGE</span><strong>${challenge.language}</strong>
-          <span>ID</span><strong>${challenge.id}</strong>
+          <span>LANGUAGE</span><strong>${q.language}</strong>
+          <span>ID</span><strong>${q.id}</strong>
         </div>
       </aside>
       <main class="main">
         <div class="ed-header">
-          <div class="file-tab"><span>Kt</span><span>${challenge.id}.kt</span></div>
+          <div class="file-tab"><span>Kt</span><span>${q.id}.kt</span></div>
           <span class="streak-badge${streak > 0 ? " hot" : ""}">Streak: ${streak}</span>
         </div>
-        <pre class="code">${escHtml(challenge.code)}</pre>
+        <pre class="code">${escHtml(q.code)}</pre>
         <div class="mcq-panel">
-          <p class="question">${escHtml(challenge.question)}</p>
+          <p class="question">${escHtml(q.question_text)}</p>
           <div class="timer-wrap">
             <div class="live-dot" id="live-dot" aria-hidden="true"></div>
             <div class="timer-bar-wrap"><div class="timer-bar" id="timer-bar"></div></div>
             <div class="timer-count" id="timer-count">5</div>
           </div>
           <div class="choices">
-            ${challenge.choices.map((c, i) => `
+            ${opts.map((c, i) => `
               <button class="choice-btn" data-idx="${i}">
                 <span class="choice-key">${keys[i]}</span>
                 <span>${escHtml(c)}</span>
@@ -433,8 +448,8 @@ document.body.innerHTML = `
       </main>
     </div>
     <footer class="statusbar">
-      <span>${challenge.language} · New UI</span>
-      <span>${challenge.id}</span>
+      <span>${q.language} · New UI</span>
+      <span>${q.id}</span>
     </footer>
   </div>
   <div id="overlay" hidden>
@@ -447,88 +462,90 @@ document.body.innerHTML = `
   </div>
 `;
 
-const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(".choice-btn"));
+    const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(".choice-btn"));
 
-let timeLeft = TOTAL_TIME;
-let timerHandle: number | undefined;
-let answered = false;
+    let timeLeft = TOTAL_TIME;
+    let timerHandle: number | undefined;
+    let answered = false;
 
-function updateTimerDisplay(t: number): void {
-    const countEl = document.getElementById("timer-count")!;
-    const barEl = document.getElementById("timer-bar")!;
-    countEl.textContent = String(t);
-    barEl.style.width = `${(t / TOTAL_TIME) * 100}%`;
-    barEl.style.backgroundColor = t > 3 ? "#22cc22" : t > 1 ? "#cc8800" : "#cc2222";
-}
-
-function stopTimer(): void {
-    if (timerHandle !== undefined) {
-        window.clearInterval(timerHandle);
-        timerHandle = undefined;
+    function updateTimerDisplay(t: number): void {
+        const countEl = document.getElementById("timer-count")!;
+        const barEl = document.getElementById("timer-bar")!;
+        countEl.textContent = String(t);
+        barEl.style.width = `${(t / TOTAL_TIME) * 100}%`;
+        barEl.style.backgroundColor = t > 3 ? "#22cc22" : t > 1 ? "#cc8800" : "#cc2222";
     }
-    document.getElementById("live-dot")?.classList.add("stopped");
-}
 
-function handleTimeout(): void {
-    if (answered) return;
-    answered = true;
-    pushAnswer(DECADE, false);
-    stopTimer();
-    buttons.forEach((b) => { b.disabled = true; });
-    buttons[challenge.correctIndex]?.classList.add("correct-choice");
-    setTimeout(() => { showOverlay(false); }, 300);
-}
-
-function startTimer(): void {
-    updateTimerDisplay(TOTAL_TIME);
-    timerHandle = window.setInterval(() => {
-        timeLeft -= 1;
-        updateTimerDisplay(timeLeft);
-        if (timeLeft <= 0) {
+    function stopTimer(): void {
+        if (timerHandle !== undefined) {
             window.clearInterval(timerHandle);
-            handleTimeout();
+            timerHandle = undefined;
         }
-    }, 1000);
-}
-
-function showOverlay(correct: boolean): void {
-    if (!correct && streak > 0) { showGameOver(streak); return; }
-    const overlay = document.getElementById("overlay")!;
-    const ovEyeb = document.getElementById("ov-eyebrow")!;
-    const ovTitle = document.getElementById("ov-title")!;
-    const ovMsg = document.getElementById("ov-msg")!;
-    const ovAction = document.getElementById("ov-action")!;
-    if (correct) {
-        const ns = streak + 1;
-        localStorage.setItem(STREAK_KEY, String(ns));
-        ovEyeb.textContent = "✓ CORRECT";
-        ovTitle.textContent = "Correct!";
-        ovTitle.className = "ov-title";
-        ovMsg.textContent = `Streak: ${ns}`;
-        ovAction.textContent = "Spin again →";
-    } else {
-        localStorage.setItem(STREAK_KEY, "0");
-        ovEyeb.textContent = "✗ WRONG";
-        ovTitle.textContent = "Wrong answer.";
-        ovTitle.className = "ov-title fail";
-        ovMsg.textContent = `Your streak was: ${streak}\nCorrect: ${challenge.choices[challenge.correctIndex]}`;
-        ovAction.textContent = "Start over →";
+        document.getElementById("live-dot")?.classList.add("stopped");
     }
-    overlay.removeAttribute("hidden");
-}
 
-function handleChoice(idx: number): void {
-    if (answered) return;
-    answered = true;
-    stopTimer();
-    const correct = idx === challenge.correctIndex;
-    pushAnswer(DECADE, correct);
-    buttons.forEach((b) => { b.disabled = true; });
-    buttons[challenge.correctIndex]?.classList.add("correct-choice");
-    if (!correct) buttons[idx]?.classList.add("wrong-choice");
-    setTimeout(() => { showOverlay(correct); }, 1000);
-}
+    function handleTimeout(): void {
+        if (answered) return;
+        answered = true;
+        pushAnswer(DECADE, false);
+        stopTimer();
+        buttons.forEach((b) => { b.disabled = true; });
+        buttons[correctIdx]?.classList.add("correct-choice");
+        setTimeout(() => { showOverlay(false); }, 300);
+    }
 
-buttons.forEach((btn, i) => { btn.addEventListener("click", () => { handleChoice(i); }); });
+    function startTimer(): void {
+        updateTimerDisplay(TOTAL_TIME);
+        timerHandle = window.setInterval(() => {
+            timeLeft -= 1;
+            updateTimerDisplay(timeLeft);
+            if (timeLeft <= 0) {
+                window.clearInterval(timerHandle);
+                handleTimeout();
+            }
+        }, 1000);
+    }
 
-startTimer();
+    function showOverlay(correct: boolean): void {
+        if (!correct && streak > 0) { showGameOver(streak); return; }
+        const overlay = document.getElementById("overlay")!;
+        const ovEyeb = document.getElementById("ov-eyebrow")!;
+        const ovTitle = document.getElementById("ov-title")!;
+        const ovMsg = document.getElementById("ov-msg")!;
+        const ovAction = document.getElementById("ov-action")!;
+        if (correct) {
+            const ns = streak + 1;
+            localStorage.setItem(STREAK_KEY, String(ns));
+            ovEyeb.textContent = "✓ CORRECT";
+            ovTitle.textContent = "Correct!";
+            ovTitle.className = "ov-title";
+            ovMsg.textContent = `Streak: ${ns}`;
+            ovAction.textContent = "Spin again →";
+        } else {
+            localStorage.setItem(STREAK_KEY, "0");
+            ovEyeb.textContent = "✗ WRONG";
+            ovTitle.textContent = "Wrong answer.";
+            ovTitle.className = "ov-title fail";
+            const expl = q.explanation ? `\n\n${q.explanation}` : "";
+            ovMsg.textContent = `Your streak was: ${streak}\nCorrect: ${opts[correctIdx]}${expl}`;
+            ovAction.textContent = "Start over →";
+        }
+        overlay.removeAttribute("hidden");
+    }
+
+    function handleChoice(idx: number): void {
+        if (answered) return;
+        answered = true;
+        stopTimer();
+        const correct = isCorrect(q, (idx + 1) as AnswerNumber);
+        pushAnswer(DECADE, correct);
+        buttons.forEach((b) => { b.disabled = true; });
+        buttons[correctIdx]?.classList.add("correct-choice");
+        if (!correct) buttons[idx]?.classList.add("wrong-choice");
+        setTimeout(() => { showOverlay(correct); }, 1000);
+    }
+
+    buttons.forEach((btn, i) => { btn.addEventListener("click", () => { handleChoice(i); }); });
+
+    startTimer();
+})();
