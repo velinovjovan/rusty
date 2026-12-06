@@ -339,6 +339,19 @@ style.textContent = `
     }
     .menu span:nth-child(n+4) { display: none; }
   }
+  @media (min-width: 769px) {
+    html, body { width: 100%; height: 100%; overflow: hidden; }
+    .shell { width: 100%; height: 100dvh; min-height: 100dvh; }
+    .term-sidebar { width: clamp(220px, 17vw, 320px); min-width: clamp(220px, 17vw, 320px); }
+    .term-main { padding-inline: clamp(24px, 2vw, 44px); }
+    pre.code {
+      flex: 1 1 auto;
+      min-height: clamp(220px, 32vh, 440px);
+      padding: clamp(14px, 1.2vw, 24px);
+      font-size: clamp(13px, 0.78vw, 16px);
+      line-height: 1.7;
+    }
+  }
 `;
 document.head.appendChild(style);
 

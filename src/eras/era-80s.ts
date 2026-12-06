@@ -349,6 +349,20 @@ style.textContent = `
     .menu-bar span:nth-child(n+8) { display: none; }
     .statusbar { font-size: 10px; padding: 4px 8px; }
   }
+  @media (min-width: 769px) {
+    html, body { width: 100%; height: 100%; overflow: hidden; }
+    .shell { width: 100%; height: 100dvh; min-height: 100dvh; }
+    .dos-sidebar { width: clamp(200px, 16vw, 300px); min-width: clamp(200px, 16vw, 300px); }
+    .dos-main { min-height: 0; }
+    .window-body { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+    pre.code {
+      flex: 1 1 auto;
+      min-height: clamp(220px, 32vh, 440px);
+      padding: clamp(14px, 1.2vw, 24px);
+      font-size: clamp(13px, 0.78vw, 16px);
+      line-height: 1.7;
+    }
+  }
 `;
 document.head.appendChild(style);
 

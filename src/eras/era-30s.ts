@@ -397,6 +397,20 @@ style.textContent = `
       gap: 7px;
     }
   }
+  @media (min-width: 769px) {
+    html, body { width: 100%; height: 100%; overflow: hidden; }
+    .shell { width: 100%; height: 100dvh; min-height: 100dvh; }
+    .sidebar { width: clamp(240px, 18vw, 340px); min-width: clamp(240px, 18vw, 340px); }
+    .main { min-height: 0; overflow-y: auto; padding-inline: clamp(20px, 2vw, 40px); }
+    pre.code {
+      flex: 1 1 auto;
+      min-height: clamp(220px, 32vh, 440px);
+      padding: clamp(14px, 1.2vw, 24px);
+      font-size: clamp(13px, 0.78vw, 16px);
+      line-height: 1.7;
+    }
+    .mcq-panel { padding-top: clamp(16px, 1.5vw, 28px); }
+  }
 `;
 document.head.appendChild(style);
 

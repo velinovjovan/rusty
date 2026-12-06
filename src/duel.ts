@@ -232,7 +232,8 @@ function showQuestion(): void {
           ${opts.map((opt, i) => `
             <button class="choice-btn" data-idx="${i + 1}" style="--hover:${th.accent}22;--hover-border:${th.accent}">
               <span class="choice-key">${keys[i]!}</span>
-              <span>${esc(opt)}</span>
+              <span class="choice-text">${esc(opt)}</span>
+              <span class="answer-state"></span>
             </button>`).join("")}
         </div>
         <div id="expl" class="explanation hidden"></div>
@@ -265,13 +266,20 @@ function startQuestionTimer(q: Question): void {
     }, 1000);
 }
 
+function markChoice(btn: HTMLButtonElement | undefined, state: "correct" | "wrong"): void {
+    if (!btn) return;
+    btn.classList.add(state);
+    btn.querySelector<HTMLElement>(".answer-state")!.textContent =
+        state === "correct" ? "✓ CORRECT" : "✕ YOUR ANSWER";
+}
+
 async function handleTimeout(q: Question): Promise<void> {
     if (matchFinished) return;
     const btns = Array.from(root().querySelectorAll<HTMLButtonElement>(".choice-btn"));
     btns.forEach((b) => { b.disabled = true; });
     try {
         const r = await submitDuoAnswer(matchId, q.id, 1 as AnswerNumber);
-        btns[r.correct_answer - 1]?.classList.add("correct");
+        markChoice(btns[r.correct_answer - 1], "correct");
     } catch { /* ignore */ }
     setTimeout(() => { if (!matchFinished) advanceQuestion(); }, 900);
 }
@@ -301,8 +309,8 @@ async function handleAnswer(chosen: AnswerNumber, q: Question): Promise<void> {
     const correctIdx = result.correct_answer;
     btns.forEach((b) => {
         const idx = Number(b.dataset["idx"]) as AnswerNumber;
-        if (idx === correctIdx) b.classList.add("correct");
-        else if (idx === chosen && !result.correct) b.classList.add("wrong");
+        if (idx === correctIdx) markChoice(b, "correct");
+        else if (idx === chosen && !result.correct) markChoice(b, "wrong");
     });
 
     // submitDuoAnswer already decided correct/wrong server-side; this second
@@ -627,6 +635,13 @@ pre.code-block{
   background:rgba(0,0,0,.35);
   color:#4a6fa5;font-weight:700;font-size:11px;flex-shrink:0;
 }
+.choice-text{flex:1;min-width:0;}
+.answer-state{
+  display:none;flex-shrink:0;margin-left:auto;
+  font-size:10px;font-weight:800;letter-spacing:.04em;white-space:nowrap;
+}
+.choice-btn.correct .answer-state{display:inline-flex;color:#8cffc4;}
+.choice-btn.wrong .answer-state{display:inline-flex;color:#ff9eae;}
 
 .explanation{
   padding:10px 14px;
@@ -744,6 +759,18 @@ body.era-2030 .choice-btn{border-color:#12667d;background:rgba(0,10,20,.85);colo
 body.era-2030 .choice-btn:hover:not(:disabled){border-color:#00d4ff;background:rgba(0,20,35,.85);color:#fff;}
 body.era-2030 .choice-key{border-color:#12667d;color:#00d4ff;}
 body.era-2030 .ide-chrome{background:#020e14;border-bottom:1px solid #12667d;color:#00d4ff;letter-spacing:.06em;}
+
+/* Answer feedback stays clear against every era palette. */
+body[class^="era-"] .choice-btn.correct,
+body[class^="era-"] .choice-btn.correct:hover:not(:disabled){
+  background:#073b2a;border:2px solid #4de8a0;color:#f2fff8;
+  box-shadow:0 0 0 2px rgba(77,232,160,.2),0 0 18px rgba(77,232,160,.18);
+}
+body[class^="era-"] .choice-btn.wrong,
+body[class^="era-"] .choice-btn.wrong:hover:not(:disabled){
+  background:#541725;border:2px solid #ff5b73;color:#fff1f3;
+  box-shadow:0 0 0 2px rgba(255,91,115,.2),0 0 18px rgba(255,91,115,.18);
+}
 
 /* ── result ── */
 .result-icon{font-size:4rem;line-height:1;}
