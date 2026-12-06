@@ -221,6 +221,12 @@ class MainScene extends Phaser.Scene {
     private lbScoreTexts: Phaser.GameObjects.Text[] = [];
     private lbEmptyText!: Phaser.GameObjects.Text;
 
+    private qrLeft!: Phaser.GameObjects.Container;
+    private qrRight!: Phaser.GameObjects.Container;
+
+    private statsLink!: Phaser.GameObjects.Text;
+    private overStatsLink = false;
+
     private codeTokens: FloatingToken[] = [];
     private floatingIdes: FloatingIde[] = [];
     private floatingGlyphs: FloatingGlyph[] = [];
@@ -232,11 +238,16 @@ class MainScene extends Phaser.Scene {
         super({ key: "MainScene" });
     }
 
+    preload(): void {
+        this.load.image("qrcode", "qrcode.png");
+    }
+
     create(): void {
         this.createDarkBlueBackdrop();
         this.createFloatingBackgroundItems();
         this.createWheel();
         this.createUI();
+        this.createQRPanels();
         this.layoutScene(this.scale.width, this.scale.height);
 
         this.scale.on("resize", (gameSize: Phaser.Structs.Size) => {
@@ -244,7 +255,7 @@ class MainScene extends Phaser.Scene {
         });
 
         this.input.on("pointerdown", () => {
-            if (!this.spinning) this.startSpin();
+            if (!this.spinning && !this.overStatsLink) this.startSpin();
         });
     }
 
@@ -664,6 +675,96 @@ class MainScene extends Phaser.Scene {
         }
 
         this.fetchLeaderboard();
+
+        this.statsLink = this.add.text(0, 0, "problem statistics →", {
+            fontFamily: FONT,
+            fontSize: "10px",
+            color: "#1e3250",
+        }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+        this.statsLink.on("pointerover", () => {
+            this.overStatsLink = true;
+            this.statsLink.setColor("#4a6fa5");
+        });
+        this.statsLink.on("pointerout", () => {
+            this.overStatsLink = false;
+            this.statsLink.setColor("#1e3250");
+        });
+        this.statsLink.on("pointerdown", () => {
+            window.location.href = "/stats/";
+        });
+    }
+
+    private createQRPanels(): void {
+        const qrSize = 112;
+        const padH = 14;
+        const padTop = 14;
+        const textGap = 9;
+        const textH = 18;
+        const padBot = 14;
+        const cardW = qrSize + padH * 2;
+        const cardH = padTop + qrSize + textGap + textH + padBot;
+        const r = 13;
+
+        for (let side = 0; side < 2; side++) {
+            const c = this.add.container(0, 0);
+
+            const bg = this.add.graphics();
+
+            // soft outer glow
+            bg.lineStyle(10, 0x00d4ff, 0.1);
+            bg.strokeRoundedRect(-cardW / 2 - 6, -cardH / 2 - 6, cardW + 12, cardH + 12, r + 4);
+
+            // card fill
+            bg.fillStyle(0x08131f, 0.96);
+            bg.fillRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, r);
+
+            // main border
+            bg.lineStyle(1.5, 0x7dcfff, 0.72);
+            bg.strokeRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, r);
+
+            // bright inner inset line
+            bg.lineStyle(1, 0x00d4ff, 0.22);
+            bg.strokeRoundedRect(-cardW / 2 + 4, -cardH / 2 + 4, cardW - 8, cardH - 8, r - 2);
+
+            // corner accent ticks — top-left
+            bg.lineStyle(2.5, 0x00d4ff, 1);
+            bg.lineBetween(-cardW / 2 - 7, -cardH / 2 + 14, -cardW / 2 - 7, -cardH / 2 - 7);
+            bg.lineBetween(-cardW / 2 - 7, -cardH / 2 - 7, -cardW / 2 + 14, -cardH / 2 - 7);
+            // top-right
+            bg.lineBetween(cardW / 2 + 7, -cardH / 2 + 14, cardW / 2 + 7, -cardH / 2 - 7);
+            bg.lineBetween(cardW / 2 + 7, -cardH / 2 - 7, cardW / 2 - 14, -cardH / 2 - 7);
+            // bottom-left
+            bg.lineBetween(-cardW / 2 - 7, cardH / 2 - 14, -cardW / 2 - 7, cardH / 2 + 7);
+            bg.lineBetween(-cardW / 2 - 7, cardH / 2 + 7, -cardW / 2 + 14, cardH / 2 + 7);
+            // bottom-right
+            bg.lineBetween(cardW / 2 + 7, cardH / 2 - 14, cardW / 2 + 7, cardH / 2 + 7);
+            bg.lineBetween(cardW / 2 + 7, cardH / 2 + 7, cardW / 2 - 14, cardH / 2 + 7);
+
+            // white backing so QR is always readable
+            const qrTopY = -cardH / 2 + padTop;
+            const qrCenterY = qrTopY + qrSize / 2;
+
+            const qrBg = this.add.graphics();
+            qrBg.fillStyle(0xffffff, 1);
+            qrBg.fillRoundedRect(-qrSize / 2 - 3, qrTopY - 3, qrSize + 6, qrSize + 6, 5);
+
+            const qr = this.add.image(0, qrCenterY, "qrcode");
+            qr.setDisplaySize(qrSize, qrSize);
+
+            const label = this.add.text(0, qrTopY + qrSize + textGap, "Join with your phone!", {
+                fontFamily: FONT,
+                fontSize: "10px",
+                fontStyle: "bold",
+                color: "#7dcfff",
+                align: "center",
+            }).setOrigin(0.5, 0);
+
+            c.add([bg, qrBg, qr, label]);
+
+            if (side === 0) this.qrLeft = c;
+            else this.qrRight = c;
+        }
     }
 
     private fetchLeaderboard(): void {
@@ -714,20 +815,28 @@ class MainScene extends Phaser.Scene {
         const maxWheelDiameter = Math.min(w * 0.84, h * 0.46);
         const targetScale = Phaser.Math.Clamp(maxWheelDiameter / (this.wheelRadius * 2), 0.52, 1.3);
 
-        const wheelY = h * 0.41;
+        const wheelY = h * 0.46;
         this.wheelContainer.setPosition(w / 2, wheelY);
         this.wheelContainer.setScale(targetScale);
 
         this.footerText.setPosition(w / 2, h - 20);
 
-        const wheelBottom = wheelY + (this.wheelRadius + 14) * targetScale;
-        const gap = isMobile ? 32 : 44;
+        // QR panels — centered in the gap between wheel edge and screen edge
+        const qrCardW = 112 + 14 * 2; // 140 — must match createQRPanels
+        const wheelEdgeX = (this.wheelRadius + 14) * targetScale;
+        const qrCenterOffsetX = w / 4 + wheelEdgeX / 2;
+        const qrLeftEdge = w / 2 - qrCenterOffsetX - qrCardW / 2;
+        const qrFits = qrLeftEdge > 10;
+        this.qrLeft.setPosition(w / 2 - qrCenterOffsetX, wheelY).setScale(1.38).setVisible(qrFits);
+        this.qrRight.setPosition(w / 2 + qrCenterOffsetX, wheelY).setScale(1.38).setVisible(qrFits);
+
         const cardW = isMobile ? Math.min(w - 32, 300) : 340;
         const cardH = isMobile ? 116 : 128;
         const cardX = w / 2;
-        const cardY = wheelBottom + gap + cardH / 2;
+        const cardY = Math.min(h * 0.875, h - cardH / 2 - 20);
 
         this.lbContainer.setPosition(cardX, cardY);
+        this.statsLink.setPosition(w / 2, cardY + cardH / 2 + 14);
 
         this.lbBg.clear();
         this.lbBg.fillStyle(0x0b162c, 0.88);

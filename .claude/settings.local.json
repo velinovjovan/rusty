@@ -15,7 +15,14 @@
       "Bash(git commit -m ' *)",
       "Bash(git merge *)",
       "Bash(git checkout *)",
-      "Bash(git reset *)"
+      "Bash(git reset *)",
+      "Bash(grep -n \"bg\\\\|color\\\\|background\\\\|#[0-9a-fA-F]\\\\{3,6\\\\}\" /c/Users/jowwa/WebstormProjects/rusty/src/eras/era-70s.ts)",
+      "Bash(grep -n \"bg\\\\|color\\\\|background\\\\|#[0-9a-fA-F]\\\\{3,6\\\\}\" /c/Users/jowwa/WebstormProjects/rusty/src/eras/era-80s.ts)",
+      "Bash(grep -n \"bg\\\\|color\\\\|background\\\\|#[0-9a-fA-F]\\\\{3,6\\\\}\" /c/Users/jowwa/WebstormProjects/rusty/src/eras/era-90s.ts)",
+      "Bash(grep -n \"#[0-9a-fA-F]\\\\{3,6\\\\}\" /c/Users/jowwa/WebstormProjects/rusty/src/eras/era-00s.ts)",
+      "Bash(grep -n \"#[0-9a-fA-F]\\\\{3,6\\\\}\" /c/Users/jowwa/WebstormProjects/rusty/src/eras/era-10s.ts)",
+      "Bash(grep -n \"#[0-9a-fA-F]\\\\{3,6\\\\}\" /c/Users/jowwa/WebstormProjects/rusty/src/eras/era-20s.ts)",
+      "Bash(grep -n \"#[0-9a-fA-F]\\\\{3,6\\\\}\" /c/Users/jowwa/WebstormProjects/rusty/src/eras/era-30s.ts)"
     ]
   }
 }
