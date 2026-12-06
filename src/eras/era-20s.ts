@@ -15,7 +15,7 @@ export const ERA_2020_PALETTE = {
 };
 
 const STREAK_KEY = "rusty-streak";
-const TOTAL_TIME = 13;
+const TOTAL_TIME = 20;
 const streak = Number(localStorage.getItem(STREAK_KEY) ?? "0");
 if (streak === 0) clearAnswers();
 

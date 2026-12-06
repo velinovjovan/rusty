@@ -8,7 +8,7 @@ import type { Question, AnswerNumber } from "./lib/quizApi.ts";
 // ── state ──────────────────────────────────────────────────────────────────
 
 const VISIBLE_QUESTIONS = 10;
-const QUESTION_TIME = 13;
+const QUESTION_TIME = 20;
 
 let myUserId = "";
 let matchId = 0;
@@ -29,6 +29,7 @@ function cleanup(): void {
     stopQuestionTimer();
     unsubMatch?.(); unsubMatch = null;
     if (timeoutInterval !== null) { clearInterval(timeoutInterval); timeoutInterval = null; }
+    document.body.className = "";
 }
 
 function root(): HTMLElement { return document.getElementById("root")!; }
@@ -56,6 +57,20 @@ const ERA_THEMES: Record<number, EraTheme> = {
 };
 function eraTheme(decade: number): EraTheme {
     return ERA_THEMES[decade] ?? { accent: "#7aa2f7", codeBg: "rgba(0,0,0,.55)", codeBorder: "rgba(122,162,247,.14)", codeColor: "#9ec8e0" };
+}
+
+function eraChrome(decade: number, language: string): string {
+    const l = esc(language);
+    switch (decade) {
+        case 1970: return `❯ ${l.toUpperCase()} — UNIX V6 TTY`;
+        case 1980: return `╔═[ ${l.toUpperCase()} ]══════════════╗`;
+        case 1990: return `$ vi challenge.${l}`;
+        case 2000: return `${l} — IntelliJ IDEA 5.0`;
+        case 2010: return `${l} — IntelliJ IDEA Darcula`;
+        case 2020: return `${l} — JetBrains New UI`;
+        case 2030: return `✦ AI Studio — ${l}`;
+        default:   return l;
+    }
 }
 
 // ── screens ────────────────────────────────────────────────────────────────
@@ -198,6 +213,8 @@ function showQuestion(): void {
     const keys = ["A", "B", "C", "D"];
     const th = eraTheme(q.decade);
 
+    document.body.className = `era-${q.decade}`;
+
     root().innerHTML = `
       ${topbarHTML(v, currentQIdx, displayTotal)}
       <div class="timer-row">
@@ -207,7 +224,7 @@ function showQuestion(): void {
         <div class="timer-count" id="timer-count" style="color:${th.accent}">${QUESTION_TIME}</div>
       </div>
       <div class="q-body">
-        <div class="lang-tag" style="color:${th.accent}">${esc(q.language)}</div>
+        <div class="ide-chrome">${eraChrome(q.decade, q.language)}</div>
         <pre class="code-block" style="background:${th.codeBg};border-color:${th.codeBorder};color:${th.codeColor}">${esc(q.code)}</pre>
         <p class="q-text">${esc(q.question_text)}</p>
         <div class="choices">
@@ -336,6 +353,7 @@ function progressRowsHTML(v: DuoView): string {
 }
 
 function showWaitingOpponent(): void {
+    document.body.className = "";
     const v = liveView!;
     root().innerHTML = `
       <div class="screen center">
@@ -380,24 +398,34 @@ function onMatchUpdate(v: DuoView): void {
 function showResult(v: DuoView): void {
     cleanup();
     const { outcome } = v;
-    const icon = outcome === "won" ? "🏆" : outcome === "lost" ? "⚡" : "🤝";
-    const verdict = outcome === "won" ? "YOU WON!" : outcome === "lost" ? "YOU LOST." : "DRAW.";
-    const cls = outcome ?? "draw";
+    const displayTotal = VISIBLE_QUESTIONS;
+
+    let icon: string;
+    let verdict: string;
+    let cls: string;
+    let brandTag: string;
+    if (outcome === "won") {
+        icon = "🏆"; verdict = "YOU WON!"; cls = "won"; brandTag = "VICTORY";
+    } else if (outcome === "lost") {
+        icon = "⚡"; verdict = "YOU LOST."; cls = "lost"; brandTag = "DUEL OVER";
+    } else {
+        icon = "🤝"; verdict = "IT'S A DRAW."; cls = "draw"; brandTag = "DRAW";
+    }
 
     root().innerHTML = `
       <div class="screen center">
-        <div class="card">
-          <div class="brand-tag">DUEL OVER</div>
+        <div class="card${outcome === "draw" ? " card-draw" : ""}">
+          <div class="brand-tag">${brandTag}</div>
           <div class="result-icon">${icon}</div>
           <h1 class="result-verdict ${cls}">${verdict}</h1>
           <div class="score-table">
             <div class="score-row">
               <span class="sname" style="color:#fc315d">${esc(v.myName)}</span>
-              <span class="sval">${v.myCorrect} / ${v.total} correct</span>
+              <span class="sval">${v.myCorrect} / ${displayTotal} correct</span>
             </div>
             <div class="score-row">
               <span class="sname" style="color:#7dcfff">${esc(v.opponentName)}</span>
-              <span class="sval">${v.opponentCorrect} / ${v.total} correct</span>
+              <span class="sval">${v.opponentCorrect} / ${displayTotal} correct</span>
             </div>
           </div>
           <a href="/" class="btn btn-duel" style="text-decoration:none;text-align:center">← Back to Home</a>
@@ -614,12 +642,111 @@ pre.code-block{
 .p-fill.opp{background:#7dcfff;}
 .p-cnt{font-size:10px;font-weight:700;min-width:60px;text-align:right;color:#334e6e;white-space:nowrap;}
 
+/* ── era IDE theming ── */
+
+.ide-chrome{
+  font-family:'Courier New',Consolas,monospace;font-size:11px;
+  padding:4px 10px;letter-spacing:.04em;border-radius:4px 4px 0 0;
+  margin-bottom:-1px;
+}
+
+body.era-1970::before,body.era-1980::before,body.era-1990::before,body.era-2030::before{display:none;}
+
+/* 1970s — Amber phosphor */
+body.era-1970{background:#000;color:#ffb000;}
+body.era-1970 .duel-topbar{background:rgba(10,8,0,.97);border-bottom-color:#3a2c10;}
+body.era-1970 .duel-topbar .p-score.me{color:#ffb000;}
+body.era-1970 .duel-topbar .p-score.opp{color:#cc8800;}
+body.era-1970 .duel-topbar .q-counter{color:#5a3c10;}
+body.era-1970 .timer-row{background:rgba(10,8,0,.92);border-bottom-color:#3a2c10;}
+body.era-1970 .q-text{color:#ffb000;}
+body.era-1970 .choice-btn{border-color:#3a2c10;background:rgba(20,15,0,.85);color:#ffb000;}
+body.era-1970 .choice-btn:hover:not(:disabled){border-color:#ffb000;background:rgba(40,30,0,.85);color:#ffd060;}
+body.era-1970 .choice-key{border-color:#3a2c10;color:#cc8800;background:rgba(0,0,0,.5);}
+body.era-1970 .ide-chrome{background:#0a0800;border:1px solid #3a2c10;color:#ffb000;}
+
+/* 1980s — DOS/Borland blue */
+body.era-1980{background:#0000aa;color:#ffffff;}
+body.era-1980 .duel-topbar{background:rgba(0,0,100,.97);border-bottom-color:#5555ff;}
+body.era-1980 .duel-topbar .p-score.me{color:#ffff55;}
+body.era-1980 .duel-topbar .p-score.opp{color:#aaffff;}
+body.era-1980 .duel-topbar .q-counter{color:#8888cc;}
+body.era-1980 .timer-row{background:rgba(0,0,100,.92);border-bottom-color:#5555ff;}
+body.era-1980 .q-text{color:#fff;}
+body.era-1980 .choice-btn{border-color:#5555ff;background:rgba(0,0,100,.8);color:#ffff55;}
+body.era-1980 .choice-btn:hover:not(:disabled){border-color:#ffff55;background:rgba(0,0,140,.8);color:#fff;}
+body.era-1980 .choice-key{border-color:#5555ff;color:#aaaaff;background:rgba(0,0,60,.6);}
+body.era-1980 .ide-chrome{background:#000080;border:2px solid #aaaaff;color:#ffff55;text-align:center;}
+
+/* 1990s — Unix green phosphor */
+body.era-1990{background:#001100;color:#33ff33;}
+body.era-1990 .duel-topbar{background:rgba(0,20,0,.97);border-bottom-color:#004400;}
+body.era-1990 .duel-topbar .p-score.me{color:#33ff33;}
+body.era-1990 .duel-topbar .p-score.opp{color:#aaffaa;}
+body.era-1990 .duel-topbar .q-counter{color:#004400;}
+body.era-1990 .timer-row{background:rgba(0,20,0,.92);border-bottom-color:#004400;}
+body.era-1990 .q-text{color:#33ff33;}
+body.era-1990 .choice-btn{border-color:#004400;background:rgba(0,10,0,.85);color:#33ff33;}
+body.era-1990 .choice-btn:hover:not(:disabled){border-color:#33ff33;background:rgba(0,30,0,.85);color:#66ff66;}
+body.era-1990 .choice-key{border-color:#004400;color:#00cc00;background:rgba(0,0,0,.5);}
+body.era-1990 .ide-chrome{background:#001a00;border:1px solid #004400;color:#33ff33;}
+
+/* 2000s — IntelliJ Classic light */
+body.era-2000{background:#ececec;color:#111;}
+body.era-2000::before{opacity:.15;}
+body.era-2000 .duel-topbar{background:rgba(212,208,200,.97);border-bottom-color:#a0a0a0;}
+body.era-2000 .duel-topbar .p-score.me{color:#cc3300;}
+body.era-2000 .duel-topbar .p-score.opp{color:#0055cc;}
+body.era-2000 .duel-topbar .q-counter{color:#666;}
+body.era-2000 .timer-row{background:rgba(212,208,200,.92);border-bottom-color:#a0a0a0;}
+body.era-2000 .q-text{color:#111;}
+body.era-2000 .choice-btn{border-color:#c4bfb8;background:rgba(240,236,228,.9);color:#111;}
+body.era-2000 .choice-btn:hover:not(:disabled){border-color:#d7953c;background:rgba(255,248,230,.9);color:#000;}
+body.era-2000 .choice-btn.correct{background:rgba(0,120,60,.12);border-color:#00aa50;color:#004422;}
+body.era-2000 .choice-btn.wrong{background:rgba(180,0,0,.08);border-color:#cc0000;color:#770000;}
+body.era-2000 .choice-key{border-color:#c4bfb8;color:#666;background:rgba(255,255,255,.6);}
+body.era-2000 .explanation{border-color:#c4bfb8;background:rgba(240,236,228,.8);color:#444;}
+body.era-2000 .ide-chrome{background:#d4d0c8;border-bottom:2px solid #a0a0a0;color:#111;}
+
+/* 2010s — Darcula */
+body.era-2010{background:#2b2b2b;color:#a9b7c6;}
+body.era-2010 .duel-topbar{background:rgba(43,43,43,.97);border-bottom-color:#3c3f41;}
+body.era-2010 .timer-row{background:rgba(43,43,43,.92);border-bottom-color:#3c3f41;}
+body.era-2010 .q-text{color:#a9b7c6;}
+body.era-2010 .choice-btn{border-color:#3c3f41;background:rgba(26,26,26,.85);color:#a9b7c6;}
+body.era-2010 .choice-btn:hover:not(:disabled){border-color:#cc7832;background:rgba(50,40,20,.85);color:#ffc66d;}
+body.era-2010 .choice-key{border-color:#3c3f41;color:#cc7832;}
+body.era-2010 .ide-chrome{background:#3c3f41;border-bottom:1px solid #2b2b2b;color:#cc7832;}
+
+/* 2020s — New UI dark */
+body.era-2020{background:#1e1f22;color:#dfe1e5;}
+body.era-2020 .duel-topbar{background:rgba(30,31,34,.97);border-bottom-color:#3c3f41;}
+body.era-2020 .timer-row{background:rgba(30,31,34,.92);border-bottom-color:#3c3f41;}
+body.era-2020 .q-text{color:#dfe1e5;}
+body.era-2020 .choice-btn{border-color:#3c3f41;background:rgba(14,15,18,.85);color:#dfe1e5;}
+body.era-2020 .choice-btn:hover:not(:disabled){border-color:#b69cff;background:rgba(30,20,50,.85);color:#fff;}
+body.era-2020 .choice-key{border-color:#3c3f41;color:#b69cff;}
+body.era-2020 .ide-chrome{background:#2d2f31;border-bottom:1px solid #3c3f41;color:#b69cff;}
+
+/* 2030s — AI Studio */
+body.era-2030{background:#000;color:#c9e6ef;}
+body.era-2030 .duel-topbar{background:rgba(0,5,10,.97);border-bottom-color:#12667d;}
+body.era-2030 .timer-row{background:rgba(0,5,10,.92);border-bottom-color:#12667d;}
+body.era-2030 .q-text{color:#c9e6ef;}
+body.era-2030 .choice-btn{border-color:#12667d;background:rgba(0,10,20,.85);color:#c9e6ef;}
+body.era-2030 .choice-btn:hover:not(:disabled){border-color:#00d4ff;background:rgba(0,20,35,.85);color:#fff;}
+body.era-2030 .choice-key{border-color:#12667d;color:#00d4ff;}
+body.era-2030 .ide-chrome{background:#020e14;border-bottom:1px solid #12667d;color:#00d4ff;letter-spacing:.06em;}
+
 /* ── result ── */
 .result-icon{font-size:4rem;line-height:1;}
 .result-verdict{font-size:clamp(2rem,7vw,3rem);font-weight:700;letter-spacing:-1px;}
 .result-verdict.won{color:#73daca;text-shadow:0 0 36px rgba(115,218,202,.4);}
 .result-verdict.lost{color:#fc315d;}
-.result-verdict.draw{color:#e0af68;}
+.result-verdict.draw{color:#e0af68;text-shadow:0 0 36px rgba(224,175,104,.35);}
+
+.card-draw{border-color:rgba(224,175,104,.35);}
+.card-draw .brand-tag{color:#e0af68;letter-spacing:4px;}
 
 .score-table{
   width:100%;display:flex;flex-direction:column;gap:10px;

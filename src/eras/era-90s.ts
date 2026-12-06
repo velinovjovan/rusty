@@ -104,13 +104,56 @@ style.textContent = `
   }
   .workspace {
     flex: 1;
-    padding: 8px 24px 18px;
+    display: flex;
+    flex-direction: row;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .unix-sidebar {
+    width: 220px;
+    min-width: 220px;
+    flex-shrink: 0;
+    border-right: 1px solid #004400;
+    padding: 10px 12px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    max-width: 960px;
-    width: 100%;
-    margin: 0 auto;
+    gap: 2px;
+    overflow-y: auto;
+    color: #22aa22;
+    font-size: 11px;
+    font-family: "Courier New", Consolas, monospace;
+  }
+  .unix-prompt {
+    color: #55ff55;
+    margin-top: 8px;
+  }
+  .unix-prompt:first-child { margin-top: 0; }
+  .unix-ls-line { color: #33ff33; padding-left: 2px; }
+  .unix-ls-line.dir { color: #55ff55; font-weight: bold; }
+  .unix-ls-line.exe { color: #33ff33; }
+  .unix-sb-section {
+    color: #55ff55;
+    margin-top: 10px;
+    border-bottom: 1px solid #004400;
+    padding-bottom: 2px;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+  }
+  .unix-sb-section:first-child { margin-top: 0; }
+  .unix-sb-row {
+    display: flex;
+    gap: 6px;
+  }
+  .unix-sb-row span:first-child { color: #22aa22; min-width: 52px; opacity: 0.7; }
+  .unix-sb-row span:last-child { color: #33ff33; word-break: break-all; }
+  .unix-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 24px 18px;
+    gap: 10px;
+    overflow-y: auto;
   }
   .lang-bar {
     margin: 0;
@@ -286,10 +329,8 @@ style.textContent = `
   .ov-btn:hover { background: #003300; }
 
   @media (max-width: 768px) {
-    .workspace {
-      padding: 8px 12px 16px;
-      gap: 10px;
-    }
+    .unix-sidebar { display: none; }
+    .unix-main { padding: 8px 12px 16px; }
     pre.code {
       font-size: 12px;
       line-height: 1.5;
@@ -328,23 +369,43 @@ void (async () => {
       <span class="hdr-streak${streak > 0 ? " hot" : ""}">STREAK: ${streak}</span>
     </header>
     <div class="prompt-line">$ cat ${q.id}.c</div>
-    <main class="workspace">
-      <p class="lang-bar">${q.language} · ${q.id}</p>
-      <p class="question">${escHtml(q.question_text)}</p>
-      <pre class="code">${escHtml(q.code)}</pre>
-      <div class="timer-wrap">
-        <div class="live-dot" id="live-dot" aria-hidden="true"></div>
-        <div class="timer-bar-wrap"><div class="timer-bar" id="timer-bar"></div></div>
-        <div class="timer-count" id="timer-count">5</div>
+    <div class="workspace">
+        <aside class="unix-sidebar" aria-hidden="true">
+          <span class="unix-prompt">user@unix:~$&nbsp;ls -la</span>
+          <span class="unix-ls-line">total 48</span>
+          <span class="unix-ls-line dir">drwxr-xr-x  .</span>
+          <span class="unix-ls-line dir">drwxr-xr-x  ..</span>
+          <span class="unix-ls-line exe">-rw-r--r--  source.c</span>
+          <span class="unix-ls-line">-rw-r--r--  Makefile</span>
+          <span class="unix-ls-line">-rw-r--r--  output.txt</span>
+          <span class="unix-ls-line">-rw-------  core</span>
+          <span class="unix-prompt">user@unix:~$&nbsp;uname -a</span>
+          <span class="unix-ls-line">Linux 2.4.0</span>
+          <span class="unix-ls-line">SMP i686</span>
+          <div class="unix-sb-section">CHALLENGE</div>
+          <div class="unix-sb-row"><span>Era</span><span>1990s</span></div>
+          <div class="unix-sb-row"><span>Lang</span><span>${q.language.split(' ')[0]!}</span></div>
+          <div class="unix-sb-row"><span>File</span><span>src_${q.id}.c</span></div>
+          <div class="unix-sb-row"><span>Streak</span><span>${streak}</span></div>
+        </aside>
+        <main class="unix-main">
+          <p class="lang-bar">${q.language} · ${q.id}</p>
+          <p class="question">${escHtml(q.question_text)}</p>
+          <pre class="code">${escHtml(q.code)}</pre>
+          <div class="timer-wrap">
+            <div class="live-dot" id="live-dot" aria-hidden="true"></div>
+            <div class="timer-bar-wrap"><div class="timer-bar" id="timer-bar"></div></div>
+            <div class="timer-count" id="timer-count">5</div>
+          </div>
+          <div class="choices">
+            ${opts.map((c, i) => `
+              <button class="choice-btn" data-idx="${i}">
+                <span class="choice-key">${labels[i]}</span>
+                <span>${escHtml(c)}</span>
+              </button>`).join("")}
+          </div>
+        </main>
       </div>
-      <div class="choices">
-        ${opts.map((c, i) => `
-          <button class="choice-btn" data-idx="${i}">
-            <span class="choice-key">${labels[i]}</span>
-            <span>${escHtml(c)}</span>
-          </button>`).join("")}
-      </div>
-    </main>
     <footer class="foot">
       <span>vi · cc · make</span>
       <a href="../..">$ cd ..</a>

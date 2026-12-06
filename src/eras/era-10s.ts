@@ -474,7 +474,7 @@ void (async () => {
         overlay.removeAttribute("hidden");
     }
 
-    const TOTAL_TIME = 13;
+    const TOTAL_TIME = 20;
     let timeLeft = TOTAL_TIME;
     let timerHandle: number | undefined;
     let answered = false;

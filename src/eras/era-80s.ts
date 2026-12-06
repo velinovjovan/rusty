@@ -87,14 +87,48 @@ style.textContent = `
   .menu-bar span:first-child { background: #aaaaaa; color: #0000aa; font-weight: bold; }
   .menu-bar .u { text-decoration: underline; }
   .content {
+    flex: 1;
+    display: flex;
+    flex-direction: row;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .dos-sidebar {
+    width: 200px;
+    min-width: 200px;
+    flex-shrink: 0;
+    border-right: 2px solid #5555ff;
+    padding: 6px 8px;
     display: flex;
     flex-direction: column;
-    padding: 12px 24px;
-    max-width: 960px;
-    width: 100%;
-    margin: 0 auto;
-    overflow-x: hidden;
+    gap: 1px;
+    overflow-y: auto;
+    color: #aaaaff;
+    font-size: 12px;
   }
+  .dos-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 12px;
+    overflow-y: auto;
+  }
+  .dos-sb-head {
+    color: #ffff55;
+    letter-spacing: 0.04em;
+    margin: 8px 0 2px;
+    border-bottom: 1px solid #5555ff;
+    padding-bottom: 2px;
+    font-size: 11px;
+  }
+  .dos-sb-head:first-child { margin-top: 0; }
+  .dos-sb-file { color: #ffffff; padding-left: 2px; }
+  .dos-sb-file.cur { color: #ffff55; background: rgba(0,0,85,0.8); }
+  .dos-sb-key { color: #aaaaff; display: flex; gap: 6px; }
+  .dos-sb-key span:first-child { color: #ffff55; min-width: 20px; }
+  .dos-sb-info { color: #aaaaff; display: flex; justify-content: space-between; gap: 4px; }
+  .dos-sb-info span:last-child { color: #ffffff; }
   .f-row {
     display: flex;
     min-width: 0;
@@ -290,6 +324,8 @@ style.textContent = `
   .ov-btn:hover { background: #ffffff; }
 
   @media (max-width: 768px) {
+    .dos-sidebar { display: none; }
+    .dos-main { padding: 4px 6px; }
     .content { padding: 6px; overflow: hidden; }
     .f-row { display: none; }
     .window-body {
@@ -345,25 +381,44 @@ void (async () => {
       <span><span class="u">H</span>elp</span>
     </div>
     <div class="content">
-      ${frameRow(true, q.language + " — OUTPUT?")}
-      <div class="window-body">
-        <div class="lang-bar">${q.language} · ${q.id}</div>
-        <p class="question">${escHtml(q.question_text)}</p>
-        <pre class="code">${escHtml(q.code)}</pre>
-        <div class="timer-wrap">
-          <div class="live-dot" id="live-dot" aria-hidden="true"></div>
-          <div class="timer-bar-wrap"><div class="timer-bar" id="timer-bar"></div></div>
-          <div class="timer-count" id="timer-count">10</div>
+      <aside class="dos-sidebar" aria-hidden="true">
+        <div class="dos-sb-head">FILES</div>
+        <div class="dos-sb-file cur">► ${q.id}.PAS</div>
+        <div class="dos-sb-file">  TURBO.TPU</div>
+        <div class="dos-sb-file">  SYSTEM.TPU</div>
+        <div class="dos-sb-file">  PRINTER.TPU</div>
+        <div class="dos-sb-file">  CRT.TPU</div>
+        <div class="dos-sb-head">COMPILE</div>
+        <div class="dos-sb-key"><span>F9</span><span>Compile</span></div>
+        <div class="dos-sb-key"><span>F8</span><span>Step over</span></div>
+        <div class="dos-sb-key"><span>F7</span><span>Trace into</span></div>
+        <div class="dos-sb-key"><span>F5</span><span>Zoom</span></div>
+        <div class="dos-sb-head">INFO</div>
+        <div class="dos-sb-info"><span>ERA</span><span>1980s</span></div>
+        <div class="dos-sb-info"><span>LANG</span><span>${q.language.split(' ')[0]!}</span></div>
+        <div class="dos-sb-info"><span>STREAK</span><span>${streak}</span></div>
+      </aside>
+      <div class="dos-main">
+        ${frameRow(true, q.language + " — OUTPUT?")}
+        <div class="window-body">
+          <div class="lang-bar">${q.language} · ${q.id}</div>
+          <p class="question">${escHtml(q.question_text)}</p>
+          <pre class="code">${escHtml(q.code)}</pre>
+          <div class="timer-wrap">
+            <div class="live-dot" id="live-dot" aria-hidden="true"></div>
+            <div class="timer-bar-wrap"><div class="timer-bar" id="timer-bar"></div></div>
+            <div class="timer-count" id="timer-count">10</div>
+          </div>
+          <div class="choices">
+            ${opts.map((c, i) => `
+              <button class="choice-btn" data-idx="${i}">
+                <span class="choice-key">${keys[i]}</span>
+                <span>${escHtml(c)}</span>
+              </button>`).join("")}
+          </div>
         </div>
-        <div class="choices">
-          ${opts.map((c, i) => `
-            <button class="choice-btn" data-idx="${i}">
-              <span class="choice-key">${keys[i]}</span>
-              <span>${escHtml(c)}</span>
-            </button>`).join("")}
-        </div>
+        ${frameRow(false)}
       </div>
-      ${frameRow(false)}
     </div>
     <div class="statusbar">
       <span>[F9]<b>Compile</b></span>

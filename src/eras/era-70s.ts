@@ -100,12 +100,49 @@ style.textContent = `
   .workspace {
     flex: 1;
     display: flex;
+    flex-direction: row;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .term-sidebar {
+    width: 220px;
+    min-width: 220px;
+    flex-shrink: 0;
+    border-right: 1px solid #3a3010;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    overflow-y: auto;
+    color: #c08830;
+    font-size: 11px;
+  }
+  .sb-section {
+    color: #ffd060;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    border-bottom: 1px solid #3a3010;
+    padding-bottom: 3px;
+    margin-top: 10px;
+  }
+  .sb-section:first-child { margin-top: 0; }
+  .sb-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .sb-row span:first-child { opacity: 0.55; }
+  .sb-row span:last-child { color: #ffb000; text-align: right; word-break: break-all; }
+  .sb-entry { padding-left: 2px; color: #c08830; }
+  .sb-entry.active { color: #ffb000; }
+  .term-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
     flex-direction: column;
     padding: 16px 24px;
     gap: 12px;
-    max-width: 960px;
-    width: 100%;
-    margin: 0 auto;
+    overflow-y: auto;
   }
   .lang-bar {
     margin: 0;
@@ -289,10 +326,8 @@ style.textContent = `
   .ov-btn:hover { background: #2a2010; }
 
   @media (max-width: 768px) {
-    .workspace {
-      padding: 12px;
-      gap: 10px;
-    }
+    .term-sidebar { display: none; }
+    .term-main { padding: 12px; gap: 10px; }
     pre.code {
       font-size: 12px;
       line-height: 1.5;
@@ -334,23 +369,42 @@ void (async () => {
     <nav class="menu" aria-hidden="true">
       <span>FILE</span><span>EDIT</span><span>SOURCE</span><span>COMPILE</span><span>RUN</span><span>HELP</span>
     </nav>
-    <main class="workspace">
-      <p class="lang-bar">${q.language} · ${q.id}</p>
-      <p class="question">${escHtml(q.question_text)}</p>
-      <pre class="code">${escHtml(q.code)}</pre>
-      <div class="timer-wrap">
-        <div class="live-dot" id="live-dot" aria-hidden="true"></div>
-        <div class="timer-bar-wrap"><div class="timer-bar" id="timer-bar"></div></div>
-        <div class="timer-count" id="timer-count">5</div>
-      </div>
-      <div class="choices">
-        ${opts.map((c, i) => `
-          <button class="choice-btn" data-idx="${i}">
-            <span class="choice-key">${labels[i]}</span>
-            <span>${escHtml(c)}</span>
-          </button>`).join("")}
-      </div>
-    </main>
+    <div class="workspace">
+      <aside class="term-sidebar" aria-hidden="true">
+        <div class="sb-section">SYSTEM INFO</div>
+        <div class="sb-row"><span>HOST</span><span>UNIX V6</span></div>
+        <div class="sb-row"><span>TERM</span><span>TTY33</span></div>
+        <div class="sb-row"><span>USER</span><span>GUEST</span></div>
+        <div class="sb-row"><span>JOB</span><span>#${String(q.id).padStart(5, '0')}</span></div>
+        <div class="sb-section">DATASET</div>
+        <div class="sb-entry active">► SOURCE.F</div>
+        <div class="sb-entry">  RUN.JCL</div>
+        <div class="sb-entry">  OUTPUT.LOG</div>
+        <div class="sb-entry">  SYSPRINT</div>
+        <div class="sb-entry">  CORE</div>
+        <div class="sb-section">CHALLENGE</div>
+        <div class="sb-row"><span>ERA</span><span>1970s</span></div>
+        <div class="sb-row"><span>LANG</span><span>${q.language.split(' ')[0]!.toUpperCase()}</span></div>
+        <div class="sb-row"><span>STREAK</span><span>${streak}</span></div>
+      </aside>
+      <main class="term-main">
+        <p class="lang-bar">${q.language} · ${q.id}</p>
+        <p class="question">${escHtml(q.question_text)}</p>
+        <pre class="code">${escHtml(q.code)}</pre>
+        <div class="timer-wrap">
+          <div class="live-dot" id="live-dot" aria-hidden="true"></div>
+          <div class="timer-bar-wrap"><div class="timer-bar" id="timer-bar"></div></div>
+          <div class="timer-count" id="timer-count">5</div>
+        </div>
+        <div class="choices">
+          ${opts.map((c, i) => `
+            <button class="choice-btn" data-idx="${i}">
+              <span class="choice-key">${labels[i]}</span>
+              <span>${escHtml(c)}</span>
+            </button>`).join("")}
+        </div>
+      </main>
+    </div>
     <footer class="foot">
       <span>1970s CRT</span>
       <a href="../..">◀ BACK TO MAP</a>
