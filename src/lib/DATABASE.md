@@ -1,10 +1,10 @@
 # Database guide — "Programming Through the Decades" quiz
 
-**For: the AI assistant working on the app's code.** You already know the app. This document tells you exactly how the app must talk to the database. Treat it as a contract: don't invent tables, columns or write paths that aren't described here. The source of truth for the schema is `supabase_schema.sql`. The questions come from a spreadsheet and are loaded with `questions_import.sql` (see section 6).
+**For: the AI assistant working on the app's code.** You already know the app. This document tells you exactly how the app must talk to the database. Treat it as a contract: don't invent tables, columns or write paths that aren't described here. The source of truth for the schema is `supabase_schema.sql`. The questions come from a spreadsheet and are loaded with `questions_import.sql` (see section 7). The two-device duel mode is added by `duo_schema.sql` (see section 6).
 
 ---
 
-## 1. The seven rules
+## 1. The eight rules
 
 1. **There is exactly one write: `supabase.rpc('submit_game', …)`, called once when a run ends.** It saves the game *and* the per-decade results in one transaction.
 2. **Never use `.insert()`, `.update()`, `.delete()` or `.upsert()`.** They fail by design with Postgres error `42501 permission denied`. Row Level Security plus revoked privileges allow the browser to read only. Don't "fix" this by adding policies or grants.
@@ -13,6 +13,7 @@
 5. **Per-decade statistics are never saved separately.** The `era_stats` view computes them from the run results. Read the view; don't aggregate on the client.
 6. **The app uses only the anon/publishable key** through the existing `createClient` setup. Never put a `service_role`/secret key in frontend code, because it bypasses all security.
 7. **Questions live in the `questions` table.** Load them with `getQuestions()` and don't keep a hardcoded copy in the app. `correct_answer` is **1-based** (1–4), not a 0-based array index.
+8. **Duel mode needs an anonymous session.** Call `ensureGuest()` (which uses `supabase.auth.signInAnonymously()`) before any duel call. Every duel write goes through the duel RPCs. The server checks answers and decides the winner; the client never computes them.
 
 ---
 
@@ -75,8 +76,10 @@ Primary key: `(game_id, decade)`, so each decade can appear at most once per run
 - `rank` uses `rank() over (order by score desc)`, so equal scores share a rank.
 - Hidden games are excluded.
 - The rank is computed over all visible games of all time.
+- **Solo games only.** Duels never appear here, because duel scoring doesn't match solo scoring.
 
 **`era_stats`**: `decade, name, questions_asked, correct_answers, correct_pct`
+- Counts **solo runs and finished duels** together.
 - Contains every decade in `eras`. A decade with no questions yet shows `0`, `0`, and `correct_pct = null`.
 - `correct_pct` is a percentage rounded to 1 decimal, e.g. `62.5`.
 
@@ -89,14 +92,37 @@ submit_game(p_player_name text, p_score integer, p_results jsonb) returns jsonb
 - It returns `{ "game_id": number, "rank": number, "total_players": number }`. `rank` is the new run's position on the leaderboard right now; use it for "You're #5 of 120!".
 - It runs as `security definer`, which is the only reason it can write. It validates the input and inserts everything in a single transaction. **If anything is invalid, nothing is saved.**
 
+### Duel tables (from `duo_schema.sql`)
+
+| table | what it holds | who can read it |
+|---|---|---|
+| `duo_queue` | the waiting room: `id, user_id, player_name, status ('waiting' / 'matched' / 'cancelled'), match_id, joined_at` | only your own rows |
+| `duo_matches` | one row per duel, holding everything the duel screen needs: `question_count`, and for each player `playerN_id`, `playerN_name`, `playerN_answered`, `playerN_correct`, `playerN_last_at`, `playerN_finished_at`. Plus `status ('playing' / 'finished')`, `winner (1 / 2 / null = draw)`, `started_at`, `finished_at` | only the two players |
+| `duo_match_questions` | **junction table** for the many-to-many link between `duo_matches` and `questions`: `match_id, position, question_id`. It says which questions a duel has and in what order (`position` 1, 2, 3…, the same for both players). PK `(match_id, position)`, unique `(match_id, question_id)` | only the two players |
+| `duo_answers` | every answer: `match_id, user_id, question_id, chosen, is_correct, answered_at`. Its composite foreign key `(match_id, question_id)` → `duo_match_questions` means the database itself rejects an answer to a question that isn't in the match | only your own answers; you never see the opponent's choices, only their counters in `duo_matches` |
+| `duo_era_results` | per-decade totals of finished duels; feeds `era_stats` | everyone |
+
+Duel functions (all `security definer`, callable only with a session, i.e. the `authenticated` role):
+
+| function | returns |
+|---|---|
+| `join_duo(p_player_name)` | `{ status: 'waiting', queue_id }` or `{ status: 'matched', queue_id, match_id }` |
+| `leave_duo()` | `{ cancelled: true }`, or `{ cancelled: false, match_id }` if you were matched just before leaving |
+| `submit_duo_answer(p_match_id, p_question_id, p_chosen)` | `{ correct, correct_answer, answered, total, match_finished }` |
+| `claim_duo_timeout(p_match_id)` | `{ finished, winner }` |
+
 ### What the app is allowed to do
 
-| object | anon / authenticated |
-|---|---|
-| `eras`, `questions`, `game_era_results`, `leaderboard`, `era_stats` | SELECT |
-| `games` | SELECT (non-hidden rows only) |
-| `submit_game` | EXECUTE |
-| everything else | denied |
+| object | anon (no session) | authenticated (incl. anonymous guests) |
+|---|---|---|
+| `eras`, `questions`, `game_era_results`, `leaderboard`, `era_stats`, `duo_era_results` | SELECT | SELECT |
+| `games` | SELECT (non-hidden rows only) | same |
+| `submit_game` | EXECUTE | EXECUTE |
+| `duo_queue`, `duo_matches`, `duo_match_questions`, `duo_answers` | — | SELECT (own rows / own matches only) |
+| `join_duo`, `leave_duo`, `submit_duo_answer`, `claim_duo_timeout` | — | EXECUTE |
+| everything else | denied | denied |
+
+Solo mode works with or without a session.
 
 ---
 
@@ -111,7 +137,7 @@ submit_game(p_player_name text, p_score integer, p_results jsonb) returns jsonb
 
 ---
 
-## 4. Reference implementation (TypeScript)
+## 4. Reference implementation: solo (TypeScript)
 
 Put this in something like `src/lib/quizApi.ts` and **change the import on line 1 to point at the app's existing Supabase client.** It was type-checked with strict mode against supabase-js 2.120, with both an untyped client and a `createClient<Database>` client. It was also run against mocked server responses.
 
@@ -341,7 +367,315 @@ try {
 
 ---
 
-## 6. Out of scope for the app (admin tasks, done in the Supabase SQL editor)
+## 6. Duel mode (two players, two devices)
+
+Two guests compete on separate devices. Each presses **Duo** and types only a name. They wait in a waiting room until paired, then answer **the same questions in the same order**, each at their own pace (a "race"). The server checks every answer, and when both are done it closes the match and picks the winner.
+
+### Flow
+
+1. **App start:** `ensureGuest()` creates or restores an anonymous session for the device.
+2. **Duo pressed, name entered:** call `joinDuo(name)`.
+   - `status: 'matched'` → you were paired immediately; go to step 3 with `match_id`.
+   - `status: 'waiting'` → show the waiting screen and call `waitForMatch(queue_id, { onMatched, onExpired })`. `onExpired` should call `joinDuo(name)` again automatically. For "Cancel", call `cancel()`; if it returns a `match_id`, you were paired at the last moment, so enter the match anyway.
+3. **Match:** `getDuoMatch(id)`, then `getDuoQuestions(id)`, then `subscribeToDuoMatch(id, onChange)`. Render the screen with `duoView(match, myUserId)`, which shows your progress and the opponent's.
+4. **Each answer:** `submitDuoAnswer(matchId, q.id, chosen)` returns `correct` and `correct_answer`; use them for the feedback and show `q.explanation`.
+5. **After your last answer:** wait for the opponent. Their progress and the final result arrive through `subscribeToDuoMatch`. While waiting, call `claimDuoTimeout(matchId)` every ~10 s, so the match ends if the opponent walked away.
+6. **Result:** when `duoView(...).outcome` is `'won'`, `'lost'` or `'draw'`, show it, unsubscribe, and stop the timer.
+
+### Rules decided by the database
+
+- **14 questions:** 2 random questions per decade, in chronological order. The server picks them when the match is created and stores them in `duo_match_questions` with `position` 1–14.
+- **Winner:** more correct answers → otherwise more questions answered → otherwise whoever finished first → otherwise a draw (`winner = null`).
+- **Waiting room:** a waiting entry older than 2 minutes is cancelled when someone else joins. The waiting client then gets `onExpired`, re-joins, and is paired with the newcomer. This way, people who left without pressing Cancel are never paired.
+- **Abandoned match:** if a player who has finished calls `claim_duo_timeout` and the opponent has done nothing for 60 s, the match ends and the opponent's unanswered questions count as wrong.
+- **Simultaneous clicks are safe:** two players who press Duo at the same moment are always paired with each other and never both left waiting. This is tested on a real Postgres.
+- These numbers are constants at the top of the SQL functions. Change them there, not in the app.
+
+### Reference implementation: duel (TypeScript)
+
+Put this next to `quizApi.ts`, for example in `src/lib/duoApi.ts`, and point the client import at the app's existing client. It was type-checked in strict mode against supabase-js 2.120, with an untyped client and with `createClient<Database>`, and run against mocked server responses. The Realtime path needs a live Supabase project to test. The polling safety net in `waitForMatch` was tested.
+
+```ts
+import { REALTIME_SUBSCRIBE_STATES, isAuthRetryableFetchError } from '@supabase/supabase-js'
+import { supabase } from './supabaseClient' // the app's existing, already-configured client
+import type { AnswerNumber, Question } from './quizApi'
+
+// ---------- Types ----------
+export type JoinDuoResult =
+  | { status: 'waiting'; queue_id: number }
+  | { status: 'matched'; queue_id: number; match_id: number }
+export type LeaveDuoResult = { cancelled: boolean; match_id?: number | null }
+export type DuoMatch = {
+  id: number
+  question_count: number // the questions themselves are in duo_match_questions (same order for both players)
+  player1_id: string
+  player1_name: string
+  player1_answered: number
+  player1_correct: number
+  player1_last_at: string
+  player1_finished_at: string | null
+  player2_id: string
+  player2_name: string
+  player2_answered: number
+  player2_correct: number
+  player2_last_at: string
+  player2_finished_at: string | null
+  status: 'playing' | 'finished'
+  winner: 1 | 2 | null // null = draw (or still playing)
+  started_at: string
+  finished_at: string | null
+}
+export type DuoAnswerResult = {
+  correct: boolean
+  correct_answer: AnswerNumber
+  answered: number
+  total: number
+  match_finished: boolean
+}
+export type DuoTimeoutResult = { finished: boolean; winner: 1 | 2 | null }
+/** A match seen from one player's side: what the duel screen renders. */
+export type DuoView = {
+  me: 1 | 2
+  myName: string
+  myAnswered: number
+  myCorrect: number
+  iFinished: boolean
+  opponentName: string
+  opponentAnswered: number
+  opponentCorrect: number
+  opponentFinished: boolean
+  total: number
+  status: 'playing' | 'finished'
+  outcome: 'won' | 'lost' | 'draw' | null // null while playing
+}
+
+export class DuoError extends Error {
+  constructor(
+    message: string,
+    public readonly retryable: boolean,
+    public readonly code: string = ''
+  ) {
+    super(message)
+    this.name = 'DuoError'
+  }
+}
+
+function toDuoError(error: { code?: string; message: string }): DuoError {
+  const code = error.code ?? ''
+  if (code === 'P0001') return new DuoError(error.message, false, code) // raised inside the duel functions (Serbian text)
+  if (code === '23505') return new DuoError('This question was already answered.', false, code)
+  if (code === '23514') return new DuoError('Invalid value.', false, code)
+  if (code === '42501' || code === '42883' || code === 'PGRST202')
+    return new DuoError(`Database setup problem: ${error.message}`, false, code)
+  return new DuoError('Could not reach the database. Please try again.', true, code)
+}
+
+// ---------- Guest identity ----------
+/** Ensures this device has an anonymous session and returns its user id. Call once at app start. */
+export async function ensureGuest(): Promise<string> {
+  const { data } = await supabase.auth.getSession()
+  if (data.session) return data.session.user.id
+  const { data: signIn, error } = await supabase.auth.signInAnonymously()
+  if (error || !signIn.user)
+    throw new DuoError(`Anonymous sign-in failed: ${error?.message ?? 'no user'}`, error ? isAuthRetryableFetchError(error) : true)
+  return signIn.user.id
+}
+
+// ---------- Waiting room ----------
+/** Enters the waiting room. Either you wait, or you are matched immediately. */
+export async function joinDuo(playerName: string): Promise<JoinDuoResult> {
+  const name = playerName.trim()
+  const nameLength = [...name].length
+  if (nameLength < 1 || nameLength > 30) throw new DuoError('Name must be 1–30 characters.', false)
+  const { data, error } = await supabase.rpc('join_duo', { p_player_name: name })
+  if (error) throw toDuoError(error)
+  return data as JoinDuoResult
+}
+
+export type WaitHandlers = {
+  onMatched: (matchId: number) => void
+  /** Your waiting entry expired (another player arrived after 2+ min). Call joinDuo again: it pairs you with them. */
+  onExpired?: () => void
+}
+
+/**
+ * Waits for an opponent: Realtime for an instant reaction, plus a slow poll as a safety net.
+ * cancel() leaves the waiting room; if it returns a match_id you were matched at the last moment.
+ */
+export function waitForMatch(queueId: number, handlers: WaitHandlers, pollMs = 3000): { cancel: () => Promise<LeaveDuoResult> } {
+  type QueueRow = { status: string; match_id: number | null }
+  let done = false
+  const stop = () => {
+    done = true
+    clearInterval(timer)
+    void supabase.removeChannel(channel)
+  }
+  const handleRow = (row: QueueRow | null) => {
+    if (done || !row) return
+    if (row.status === 'matched' && row.match_id) {
+      stop()
+      handlers.onMatched(row.match_id)
+    } else if (row.status === 'cancelled') {
+      stop()
+      handlers.onExpired?.()
+    }
+  }
+  const check = async () => {
+    const { data } = await supabase.from('duo_queue').select('status, match_id').eq('id', queueId).maybeSingle()
+    handleRow(data as QueueRow | null)
+  }
+  const channel = supabase
+    .channel(`duo-queue-${queueId}`)
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'duo_queue', filter: `id=eq.${queueId}` }, (payload) =>
+      handleRow(payload.new as QueueRow)
+    )
+    .subscribe((status) => {
+      // you may have been matched before the subscription was ready
+      if (status === REALTIME_SUBSCRIBE_STATES.SUBSCRIBED) void check()
+    })
+  const timer = setInterval(() => void check(), pollMs)
+
+  return {
+    cancel: async () => {
+      stop()
+      const { data, error } = await supabase.rpc('leave_duo')
+      if (error) throw toDuoError(error)
+      return data as LeaveDuoResult
+    },
+  }
+}
+
+// ---------- The match ----------
+export async function getDuoMatch(matchId: number): Promise<DuoMatch> {
+  const { data, error } = await supabase.from('duo_matches').select('*').eq('id', matchId).single()
+  if (error) throw toDuoError(error)
+  return data as DuoMatch
+}
+
+/** The match's questions in match order: one query through the duo_match_questions junction table. */
+export async function getDuoQuestions(matchId: number): Promise<Question[]> {
+  const { data, error } = await supabase
+    .from('duo_match_questions')
+    .select(
+      'position, question:questions ( id, decade, language, question_text, code, answer_1, answer_2, answer_3, answer_4, correct_answer, explanation )'
+    )
+    .eq('match_id', matchId)
+    .order('position')
+  if (error) throw toDuoError(error)
+  // Many-to-one embed: PostgREST returns `question` as ONE object. An untyped client can't know that
+  // and types it as an array, hence the `unknown` step; the generated-types client infers it correctly.
+  return ((data ?? []) as unknown as { position: number; question: Question }[]).map((row) => row.question)
+}
+
+/** The server checks the answer and returns the correct option. */
+export async function submitDuoAnswer(matchId: number, questionId: number, chosen: AnswerNumber): Promise<DuoAnswerResult> {
+  const { data, error } = await supabase.rpc('submit_duo_answer', {
+    p_match_id: matchId,
+    p_question_id: questionId,
+    p_chosen: chosen,
+  })
+  if (error) throw toDuoError(error)
+  return data as DuoAnswerResult
+}
+
+/** Live updates of the match row: opponent progress, finish, winner. Returns unsubscribe. */
+export function subscribeToDuoMatch(matchId: number, onChange: (match: DuoMatch) => void): () => void {
+  const channel = supabase
+    .channel(`duo-match-${matchId}`)
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'duo_matches', filter: `id=eq.${matchId}` }, (payload) =>
+      onChange(payload.new as DuoMatch)
+    )
+    .subscribe()
+  return () => {
+    void supabase.removeChannel(channel)
+  }
+}
+
+/** Call every ~10 s after answering all your questions; ends the match if the opponent has been idle for 60 s. */
+export async function claimDuoTimeout(matchId: number): Promise<DuoTimeoutResult> {
+  const { data, error } = await supabase.rpc('claim_duo_timeout', { p_match_id: matchId })
+  if (error) throw toDuoError(error)
+  return data as DuoTimeoutResult
+}
+
+export function duoView(m: DuoMatch, myUserId: string): DuoView {
+  if (myUserId !== m.player1_id && myUserId !== m.player2_id) throw new DuoError('Not a player in this match.', false)
+  const me: 1 | 2 = m.player1_id === myUserId ? 1 : 2
+  const side = (n: 1 | 2) =>
+    n === 1
+      ? { name: m.player1_name, answered: m.player1_answered, correct: m.player1_correct, finished: m.player1_finished_at !== null }
+      : { name: m.player2_name, answered: m.player2_answered, correct: m.player2_correct, finished: m.player2_finished_at !== null }
+  const mine = side(me)
+  const theirs = side(me === 1 ? 2 : 1)
+  return {
+    me,
+    myName: mine.name,
+    myAnswered: mine.answered,
+    myCorrect: mine.correct,
+    iFinished: mine.finished,
+    opponentName: theirs.name,
+    opponentAnswered: theirs.answered,
+    opponentCorrect: theirs.correct,
+    opponentFinished: theirs.finished,
+    total: m.question_count,
+    status: m.status,
+    outcome: m.status !== 'finished' ? null : m.winner === null ? 'draw' : m.winner === me ? 'won' : 'lost',
+  }
+}
+```
+
+### Usage sketch
+
+```ts
+const myUserId = await ensureGuest()                  // once, at app start
+
+async function startDuo(name: string) {
+  const j = await joinDuo(name)
+  if (j.status === 'matched') return enterMatch(j.match_id)
+  showWaitingScreen()
+  const waiting = waitForMatch(j.queue_id, {
+    onMatched: enterMatch,
+    onExpired: () => void startDuo(name),             // re-join: pairs you with whoever just arrived
+  })
+  onCancelClick(async () => {
+    const r = await waiting.cancel()
+    if (!r.cancelled && r.match_id) enterMatch(r.match_id) // paired at the last moment
+    else showHome()
+  })
+}
+
+async function enterMatch(matchId: number) {
+  let match = await getDuoMatch(matchId)
+  const questions = await getDuoQuestions(matchId)
+  let timer: ReturnType<typeof setInterval> | undefined
+  const unsubscribe = subscribeToDuoMatch(matchId, (m) => {
+    match = m
+    const view = duoView(m, myUserId)
+    render(view)                                      // "Ana 7/14 · Boris 5/14"
+    if (view.outcome) { unsubscribe(); clearInterval(timer); showResult(view.outcome) }
+  })
+  // ... for each question q, when the player picks `chosen` (1-4):
+  //   const r = await submitDuoAnswer(matchId, q.id, chosen)   -> feedback from r.correct / r.correct_answer
+  // ... after the player's last answer, if the opponent isn't done:
+  //   timer = setInterval(() => void claimDuoTimeout(matchId), 10_000)
+}
+```
+
+### Details that matter for duels
+
+- **The user id identifies the device (browser), not the person.** The anonymous session is stored in the browser and reused, so consecutive players on the same stand tablet share one user id. That's fine: names are stored per duel. A device can't duel itself, though, so test with two different browsers or devices. Don't sign out between players; every new sign-in creates another anonymous user.
+- **Anonymous sign-ins must be enabled** in the dashboard (Authentication → Sign In / Providers). Otherwise `ensureGuest()` fails with "Anonymous sign-ins are disabled".
+- **A duel's questions come in one query** through the junction table: `duo_match_questions` with the embedded `questions` row, ordered by `position`. In the result, `question` is **one object** (a many-to-one link), not an array. An untyped client types it as an array, which is why `getDuoQuestions` casts through `unknown`. With generated types it's inferred correctly.
+- **Use `correct_answer` from `submitDuoAnswer`** to highlight the right option. The server's check is what counts for the score.
+- **Retrying after a network error:** `submit_duo_answer` is a POST and isn't retried automatically. If you retry it yourself and get `23505` ("already answered"), the first attempt actually went through. Call `getDuoMatch` to resync and move on.
+- **Opponent progress is counters only.** Each player can read the opponent's `answered` and `correct` counts, but not which options they chose. Don't build UI that needs the opponent's choices.
+- **Error texts:** the duel functions raise `P0001` errors with Serbian messages, for example "Nisi igrač u ovom meču." (not a player in this match), "Meč je završen." (match is over), "Pitanje nije deo ovog meča." (question not in this match), "Prvo odgovori na sva svoja pitanja." (answer all your questions first). Show friendly app text instead where it matters.
+- **Realtime:** `duo_schema.sql` adds `duo_queue` and `duo_matches` to the `supabase_realtime` publication. RLS also applies to Realtime, so each player receives events only for their own queue row and matches.
+- **Reconnecting after a page refresh:** the session survives, so `supabase.from('duo_matches').select('*').eq('status', 'playing')` returns the device's active match (RLS limits it to its own). `duo_answers` shows which questions were already answered.
+
+---
+
+## 7. Out of scope for the app (admin tasks, done in the Supabase SQL editor)
 
 ```sql
 -- hide an offensive name from the leaderboard
@@ -351,11 +685,25 @@ update public.games set hidden = true where id = 42;
 insert into public.eras (decade, name) values (2040, '2040-e');
 
 -- delete one question
+-- (fails if it was used in a duel: duo_match_questions protects duel history;
+--  either keep the question or delete those duels first:
+--  delete from public.duo_matches where id in (select match_id from public.duo_match_questions where question_id = 42);)
 delete from public.questions where id = 42;
 
 -- wipe all runs after an event (resets ids too)
 truncate public.games restart identity cascade;
+
+-- delete abandoned duels and old waiting-room rows
+delete from public.duo_matches where status = 'playing' and started_at < now() - interval '1 day';
+delete from public.duo_queue   where status <> 'matched' and joined_at < now() - interval '1 day';
+
+-- wipe all duels (this also removes their numbers from era_stats)
+truncate public.duo_matches restart identity cascade;
 ```
+
+**Setting up duel mode** (once): enable **Anonymous sign-ins** under Authentication → Sign In / Providers, then run `duo_schema.sql`. For a clean install, the order is `supabase_schema.sql` → `questions_import.sql` → `duo_schema.sql`. Anonymous guest users pile up under Authentication → Users. They're harmless and can be deleted there.
+
+**Older duel version.** The first version of the duel stored a match's questions in an array column, `duo_matches.question_ids`. `duo_migrate_to_junction.sql` replaces it with the `duo_match_questions` junction table. It runs once, in a single transaction, and deletes only duel data; solo games, questions, eras and the leaderboard are untouched. After it runs, the database matches `duo_schema.sql` exactly. **Don't write code against `question_ids`.** It no longer exists; use `getDuoQuestions(matchId)`.
 
 **Updating the questions.** The questions are maintained in a spreadsheet, "Pitalice kroz decenije – Questions", with the columns `id, language, code, a, b, c, d, correct (A–D), explanation, question, decade ('1970s')`. To apply changes:
 
@@ -365,7 +713,7 @@ truncate public.games restart identity cascade;
 
 The import never deletes anything. A question removed from the spreadsheet stays in the database until it's deleted with the SQL above.
 
-## 7. If the app ever needs to save something new
+## 8. If the app ever needs to save something new
 
 Examples: an email for a prize draw, or a log of every answer with a `question_id` so you can find the hardest questions. **Do not** enable `.insert()` from the browser. Follow the same pattern as `submit_game`, and agree on the schema change with the human first:
 
@@ -374,7 +722,7 @@ Examples: an email for a prize draw, or a log of every answer with a `question_i
 3. Run `revoke execute … from public; grant execute … to anon, authenticated;`.
 4. Call the function from the app with `supabase.rpc('function_name', { … })`.
 
-## 8. Optional: generated types
+## 9. Optional: generated types
 
 ```bash
 npx supabase login

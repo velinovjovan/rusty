@@ -226,6 +226,11 @@ class MainScene extends Phaser.Scene {
     private qrLeft!: Phaser.GameObjects.Container;
     private qrRight!: Phaser.GameObjects.Container;
 
+    private duelBtn!: Phaser.GameObjects.Container;
+    private duelBtnBg!: Phaser.GameObjects.Graphics;
+    private duelBtnW = 280;
+    private overDuelBtn = false;
+
     private statsLink!: Phaser.GameObjects.Text;
     private overStatsLink = false;
 
@@ -253,6 +258,7 @@ class MainScene extends Phaser.Scene {
         this.createFloatingBackgroundItems();
         this.createWheel();
         this.createWheelPointer();
+        this.createDuelButton();
         this.createUI();
         this.createQRPanels();
         this.layoutScene(this.scale.width, this.scale.height);
@@ -262,11 +268,27 @@ class MainScene extends Phaser.Scene {
         });
 
         this.input.on("pointerdown", () => {
-            if (!this.spinning && !this.overStatsLink) this.startSpin();
+            if (!this.spinning && !this.overStatsLink && !this.overDuelBtn) this.startSpin();
         });
 
         this.klik = this.sound.add("klik");
         this.lastWheelRotation = this.wheelContainer.rotation;
+
+        // bfcache restore: browser thaws this page with spinning=true still set
+        window.addEventListener("pageshow", (evt: PageTransitionEvent) => {
+            if (!evt.persisted) return;
+            this.spinning = false;
+            this.pendingEra = null;
+            this.tweens.killTweensOf(this.wheelContainer);
+            this.tweens.add({
+                targets: this.wheelContainer,
+                rotation: `+=${TWO_PI}`,
+                duration: 22000,
+                repeat: -1,
+                ease: "Linear",
+            });
+            this.layoutScene(this.scale.width, this.scale.height);
+        });
     }
 
     update(time: number, delta: number): void {
@@ -626,6 +648,48 @@ class MainScene extends Phaser.Scene {
         });
     }
 
+    private createDuelButton(): void {
+        this.duelBtnBg = this.add.graphics();
+        const label = this.add.text(0, 1, "◈  DUEL", {
+            fontFamily: FONT,
+            fontSize: "13px",
+            fontStyle: "bold",
+            color: "#fc315d",
+            letterSpacing: 2,
+        }).setOrigin(0.5);
+
+        this.duelBtn = this.add.container(0, 0, [this.duelBtnBg, label]);
+        this.duelBtn.setSize(280, 44);
+        this.duelBtn.setInteractive({ useHandCursor: true });
+
+        this.duelBtn.on("pointerover", () => {
+            this.overDuelBtn = true;
+            this.redrawDuelBtn(true);
+        });
+        this.duelBtn.on("pointerout", () => {
+            this.overDuelBtn = false;
+            this.redrawDuelBtn(false);
+        });
+        this.duelBtn.on("pointerdown", () => {
+            window.location.href = "/duel/";
+        });
+
+        this.redrawDuelBtn(false);
+    }
+
+    private redrawDuelBtn(hovered: boolean): void {
+        const bw = this.duelBtnW, bh = 44, r = 9;
+        this.duelBtnBg.clear();
+        if (hovered) {
+            this.duelBtnBg.lineStyle(10, 0xfc315d, 0.12);
+            this.duelBtnBg.strokeRoundedRect(-bw / 2 - 6, -bh / 2 - 6, bw + 12, bh + 12, r + 4);
+        }
+        this.duelBtnBg.fillStyle(hovered ? 0x200510 : 0x14030a, 0.98);
+        this.duelBtnBg.fillRoundedRect(-bw / 2, -bh / 2, bw, bh, r);
+        this.duelBtnBg.lineStyle(1.5, hovered ? 0xfc315d : 0x601020, 0.95);
+        this.duelBtnBg.strokeRoundedRect(-bw / 2, -bh / 2, bw, bh, r);
+    }
+
     private createWheelPointer(): void {
         this.wheelPointer = this.add.graphics();
 
@@ -864,7 +928,7 @@ class MainScene extends Phaser.Scene {
         const maxWheelDiameter = Math.min(w * 0.84, h * 0.46);
         const targetScale = Phaser.Math.Clamp(maxWheelDiameter / (this.wheelRadius * 2), 0.52, 1.3);
 
-        const wheelY = h * 0.46;
+        const wheelY = h * 0.44;
         this.wheelContainer.setPosition(w / 2, wheelY);
         this.wheelContainer.setScale(targetScale);
         this.wheelPointer.setPosition(w / 2, wheelY - (this.wheelRadius + 14) * targetScale);
@@ -884,6 +948,15 @@ class MainScene extends Phaser.Scene {
         const cardH = isMobile ? 116 : 128;
         const cardX = w / 2;
         const cardY = Math.min(h * 0.875, h - cardH / 2 - 20);
+
+        // Duel button — midpoint between wheel bottom and leaderboard top
+        const wheelBottom = wheelY + (this.wheelRadius + 14) * targetScale;
+        const lbTop = cardY - cardH / 2;
+        const duelBtnY = Math.round((wheelBottom + lbTop) / 2);
+        this.duelBtnW = isMobile ? Math.min(w - 48, 240) : 280;
+        this.duelBtn.setSize(this.duelBtnW, 44);
+        this.duelBtn.setPosition(w / 2, duelBtnY);
+        this.redrawDuelBtn(false);
 
         this.lbContainer.setPosition(cardX, cardY);
         this.statsLink.setPosition(w / 2, cardY + cardH / 2 + 14);

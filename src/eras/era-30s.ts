@@ -439,7 +439,7 @@ void (async () => {
       </aside>
       <main class="main">
         <div class="ed-header">
-          <div class="file-tab"><span>Py</span><span>${q.id}.py4</span></div>
+          <div class="file-tab"><span>scenario_${q.id}.txt</span></div>
           <span class="streak-badge${streak > 0 ? " hot" : ""}">Streak: ${streak}</span>
         </div>
         <pre class="code">${escHtml(q.code)}</pre>
