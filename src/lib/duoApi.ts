@@ -95,7 +95,8 @@ export async function ensureGuest(): Promise<string> {
 
 // ---------- Waiting room ----------
 export async function joinDuo(playerName: string): Promise<JoinDuoResult> {
-    const name = playerName.trim();
+    // Strip ASCII control characters (0x00–0x1f, DEL 0x7f) before trimming
+    const name = playerName.replace(/[\x00-\x1f\x7f]/g, "").trim();
     const nameLength = [...name].length;
     if (nameLength < 1 || nameLength > 30) throw new DuoError("Name must be 1–30 characters.", false);
     const { data, error } = await supabase.rpc("join_duo", { p_player_name: name });

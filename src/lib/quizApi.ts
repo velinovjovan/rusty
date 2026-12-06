@@ -100,7 +100,8 @@ function toSaveRunError(error: { code?: string; message: string }): SaveRunError
 
 /** Call ONCE when a run ends. Writes the game + all per-decade results atomically. */
 export async function saveRun(playerName: string, score: number, answers: Answer[]): Promise<SaveRunResult> {
-    const name = playerName.trim();
+    // Strip ASCII control characters (0x00–0x1f, DEL 0x7f) before trimming
+    const name = playerName.replace(/[\x00-\x1f\x7f]/g, "").trim();
     const nameLength = [...name].length;
     if (nameLength < 1 || nameLength > 30) throw new SaveRunError("Name must be 1–30 characters.", false);
     if (!Number.isInteger(score) || score < 0) throw new SaveRunError("Score must be a non-negative integer.", false);

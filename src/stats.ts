@@ -364,7 +364,22 @@ function renderStats(stats: EraStat[]): void {
 
 getEraStats()
     .then(renderStats)
-    .catch(() => {
+    .catch((e: unknown) => {
+        console.error("[stats] getEraStats failed:", e);
         const layout = document.getElementById("layout")!;
-        layout.innerHTML = `<p class="state-msg">Could not load statistics. Please try again.</p>`;
+        let detail = "Unknown error";
+        if (e instanceof Error) {
+            detail = e.message;
+        } else if (typeof e === "object" && e !== null) {
+            const obj = e as Record<string, unknown>;
+            const msg  = typeof obj["message"] === "string" ? obj["message"] : "";
+            const code = typeof obj["code"]    === "string" ? ` (${obj["code"]})` : "";
+            const hint = typeof obj["hint"]    === "string" ? ` — ${obj["hint"]}` : "";
+            detail = (msg + code + hint) || JSON.stringify(e);
+        }
+        layout.innerHTML = `
+          <p class="state-msg">
+            Could not load statistics.<br>
+            <span style="font-size:10px;color:#2a3f5a;display:block;margin-top:8px">${detail}</span>
+          </p>`;
     });

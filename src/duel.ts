@@ -7,24 +7,56 @@ import type { Question, AnswerNumber } from "./lib/quizApi.ts";
 
 // ── state ──────────────────────────────────────────────────────────────────
 
+const VISIBLE_QUESTIONS = 10;
+const QUESTION_TIME = 13;
+
 let myUserId = "";
 let matchId = 0;
 let questions: Question[] = [];
 let currentQIdx = 0;
 let liveView: DuoView | null = null;
+let matchFinished = false;
 let unsubMatch: (() => void) | null = null;
 let timeoutInterval: ReturnType<typeof setInterval> | null = null;
+let questionTimer: ReturnType<typeof setInterval> | null = null;
+
+function stopQuestionTimer(): void {
+    if (questionTimer !== null) { clearInterval(questionTimer); questionTimer = null; }
+}
 
 function cleanup(): void {
+    matchFinished = false;
+    stopQuestionTimer();
     unsubMatch?.(); unsubMatch = null;
     if (timeoutInterval !== null) { clearInterval(timeoutInterval); timeoutInterval = null; }
 }
 
 function root(): HTMLElement { return document.getElementById("root")!; }
 function esc(s: string): string {
-    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return s
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
 }
 function short(s: string, n = 11): string { return s.length > n ? s.slice(0, n - 1) + "…" : s; }
+
+// ── era theming ────────────────────────────────────────────────────────────
+
+type EraTheme = { accent: string; codeBg: string; codeBorder: string; codeColor: string };
+const ERA_THEMES: Record<number, EraTheme> = {
+    1970: { accent: "#ffb000", codeBg: "rgba(8,10,7,.88)",   codeBorder: "#3a2c10", codeColor: "#ffb000" },
+    1980: { accent: "#ffff55", codeBg: "rgba(0,0,120,.75)",  codeBorder: "#5555ff", codeColor: "#ffffff" },
+    1990: { accent: "#33ff33", codeBg: "rgba(0,20,0,.88)",   codeBorder: "#004400", codeColor: "#33ff33" },
+    2000: { accent: "#d7953c", codeBg: "rgba(240,236,224,.07)", codeBorder: "#c4bfb8", codeColor: "#333" },
+    2010: { accent: "#cc7832", codeBg: "rgba(26,26,26,.88)", codeBorder: "#3c3f41", codeColor: "#a9b7c6" },
+    2020: { accent: "#b69cff", codeBg: "rgba(14,15,18,.88)", codeBorder: "#3c3f41", codeColor: "#dfe1e5" },
+    2030: { accent: "#00d4ff", codeBg: "rgba(2,14,20,.88)",  codeBorder: "#12667d", codeColor: "#c9e6ef" },
+};
+function eraTheme(decade: number): EraTheme {
+    return ERA_THEMES[decade] ?? { accent: "#7aa2f7", codeBg: "rgba(0,0,0,.55)", codeBorder: "rgba(122,162,247,.14)", codeColor: "#9ec8e0" };
+}
 
 // ── screens ────────────────────────────────────────────────────────────────
 
@@ -146,31 +178,41 @@ function showCountdown(opponentName: string): void {
     }, 1000);
 }
 
-function topbarHTML(v: DuoView, qIdx: number): string {
+function topbarHTML(v: DuoView, qIdx: number, displayTotal: number): string {
     return `
       <div class="duel-topbar" id="duel-topbar">
         <div class="p-score me">${esc(short(v.myName))}: ${v.myCorrect}✓</div>
-        <div class="q-counter">Q ${qIdx + 1} / ${v.total}</div>
+        <div class="q-counter">Q ${qIdx + 1} / ${displayTotal}</div>
         <div class="p-score opp">${v.opponentCorrect}✓ :${esc(short(v.opponentName))}</div>
       </div>`;
 }
 
 function showQuestion(): void {
-    if (currentQIdx >= questions.length) { showWaitingOpponent(); return; }
+    if (matchFinished) return;
+    const displayTotal = Math.min(questions.length, VISIBLE_QUESTIONS);
+    if (currentQIdx >= displayTotal) { void finishMyQuestions(); return; }
+
     const q = questions[currentQIdx]!;
     const v = liveView!;
     const opts = [q.answer_1, q.answer_2, q.answer_3, q.answer_4];
     const keys = ["A", "B", "C", "D"];
+    const th = eraTheme(q.decade);
 
     root().innerHTML = `
-      ${topbarHTML(v, currentQIdx)}
+      ${topbarHTML(v, currentQIdx, displayTotal)}
+      <div class="timer-row">
+        <div class="timer-track">
+          <div class="timer-fill" id="timer-fill" style="background:${th.accent}"></div>
+        </div>
+        <div class="timer-count" id="timer-count" style="color:${th.accent}">${QUESTION_TIME}</div>
+      </div>
       <div class="q-body">
-        <div class="lang-tag">${esc(q.language)}</div>
-        <pre class="code-block">${esc(q.code)}</pre>
+        <div class="lang-tag" style="color:${th.accent}">${esc(q.language)}</div>
+        <pre class="code-block" style="background:${th.codeBg};border-color:${th.codeBorder};color:${th.codeColor}">${esc(q.code)}</pre>
         <p class="q-text">${esc(q.question_text)}</p>
         <div class="choices">
           ${opts.map((opt, i) => `
-            <button class="choice-btn" data-idx="${i + 1}">
+            <button class="choice-btn" data-idx="${i + 1}" style="--hover:${th.accent}22;--hover-border:${th.accent}">
               <span class="choice-key">${keys[i]!}</span>
               <span>${esc(opt)}</span>
             </button>`).join("")}
@@ -180,12 +222,46 @@ function showQuestion(): void {
 
     root().querySelectorAll<HTMLButtonElement>(".choice-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
-            void handleAnswer(Number(btn.dataset["idx"]) as AnswerNumber, q);
+            const raw = Number(btn.dataset["idx"]);
+            if (raw < 1 || raw > 4 || !Number.isInteger(raw)) return;
+            void handleAnswer(raw as AnswerNumber, q);
         });
     });
+
+    startQuestionTimer(q);
+}
+
+function startQuestionTimer(q: Question): void {
+    stopQuestionTimer();
+    let timeLeft = QUESTION_TIME;
+    questionTimer = setInterval(() => {
+        timeLeft--;
+        const fill = document.getElementById("timer-fill");
+        const count = document.getElementById("timer-count");
+        if (fill) fill.style.width = `${(timeLeft / QUESTION_TIME) * 100}%`;
+        if (count) count.textContent = String(timeLeft);
+        if (timeLeft <= 0) {
+            stopQuestionTimer();
+            void handleTimeout(q);
+        }
+    }, 1000);
+}
+
+async function handleTimeout(q: Question): Promise<void> {
+    if (matchFinished) return;
+    const btns = Array.from(root().querySelectorAll<HTMLButtonElement>(".choice-btn"));
+    btns.forEach((b) => { b.disabled = true; });
+    try {
+        const r = await submitDuoAnswer(matchId, q.id, 1 as AnswerNumber);
+        btns[r.correct_answer - 1]?.classList.add("correct");
+    } catch { /* ignore */ }
+    setTimeout(() => { if (!matchFinished) advanceQuestion(); }, 900);
 }
 
 async function handleAnswer(chosen: AnswerNumber, q: Question): Promise<void> {
+    if (matchFinished) return;
+    stopQuestionTimer();
+
     const btns = Array.from(root().querySelectorAll<HTMLButtonElement>(".choice-btn"));
     btns.forEach((b) => { b.disabled = true; });
 
@@ -194,17 +270,17 @@ async function handleAnswer(chosen: AnswerNumber, q: Question): Promise<void> {
         result = await submitDuoAnswer(matchId, q.id, chosen);
     } catch (e) {
         if (e instanceof DuoError && e.code === "23505") {
-            // Already answered — resync and advance
             try { const m = await getDuoMatch(matchId); liveView = duoView(m, myUserId); } catch { /* ignore */ }
             advanceQuestion();
             return;
         }
-        // Network error — re-enable buttons so the user can retry
+        // Network error — re-enable and restart timer so player can retry
         btns.forEach((b) => { b.disabled = false; });
+        startQuestionTimer(q);
         return;
     }
 
-    const correctIdx = result.correct_answer; // 1-based
+    const correctIdx = result.correct_answer;
     btns.forEach((b) => {
         const idx = Number(b.dataset["idx"]) as AnswerNumber;
         if (idx === correctIdx) b.classList.add("correct");
@@ -217,18 +293,35 @@ async function handleAnswer(chosen: AnswerNumber, q: Question): Promise<void> {
         el.classList.remove("hidden");
     }
 
-    setTimeout(() => { advanceQuestion(); }, 1500);
+    setTimeout(() => { if (!matchFinished) advanceQuestion(); }, 1500);
 }
 
 function advanceQuestion(): void {
+    if (matchFinished) return;
     currentQIdx++;
-    if (currentQIdx >= questions.length) showWaitingOpponent();
+    const displayTotal = Math.min(questions.length, VISIBLE_QUESTIONS);
+    if (currentQIdx >= displayTotal) void finishMyQuestions();
     else showQuestion();
 }
 
+async function finishMyQuestions(): Promise<void> {
+    if (matchFinished) return;
+    // Auto-submit any DB questions beyond our visible 10 (server needs all answered to close the match)
+    const remaining = questions.slice(VISIBLE_QUESTIONS);
+    if (remaining.length > 0) {
+        await Promise.allSettled(
+            remaining.map((q) => submitDuoAnswer(matchId, q.id, 1 as AnswerNumber)),
+        );
+    }
+    if (!matchFinished) showWaitingOpponent();
+}
+
 function progressRowsHTML(v: DuoView): string {
-    const myPct = v.total > 0 ? (v.myAnswered / v.total) * 100 : 0;
-    const oppPct = v.total > 0 ? (v.opponentAnswered / v.total) * 100 : 0;
+    const cap = VISIBLE_QUESTIONS;
+    const myAns  = Math.min(v.myAnswered,       cap);
+    const oppAns = Math.min(v.opponentAnswered,  cap);
+    const myPct  = (myAns  / cap) * 100;
+    const oppPct = (oppAns / cap) * 100;
     return `
       <div class="p-row">
         <span class="p-name me">${esc(short(v.myName, 14))}</span>
@@ -274,8 +367,11 @@ function onMatchUpdate(v: DuoView): void {
     const prog = root().querySelector<HTMLElement>("#prog");
     if (prog) prog.innerHTML = progressRowsHTML(v);
 
-    // Show result when match finishes
-    if (v.outcome !== null) {
+    // Show result when match finishes — guard so a subscription firing mid-question
+    // can't race against advanceQuestion() callbacks
+    if (v.outcome !== null && !matchFinished) {
+        matchFinished = true;
+        stopQuestionTimer();
         if (timeoutInterval !== null) { clearInterval(timeoutInterval); timeoutInterval = null; }
         showResult(v);
     }
@@ -423,6 +519,18 @@ body::before{
 }
 @keyframes pop{from{transform:scale(1.35);opacity:0;}to{transform:scale(1);opacity:1;}}
 
+/* ── timer ── */
+.timer-row{
+  display:flex;align-items:center;gap:10px;
+  padding:6px 16px;
+  background:rgba(9,19,38,.92);
+  border-bottom:1px solid rgba(122,162,247,.07);
+  position:sticky;top:48px;z-index:19;
+}
+.timer-track{flex:1;height:5px;background:rgba(255,255,255,.07);border-radius:3px;overflow:hidden;}
+.timer-fill{height:100%;border-radius:3px;width:100%;transition:width 1s linear;}
+.timer-count{font-size:16px;font-weight:700;min-width:22px;text-align:right;}
+
 /* ── topbar ── */
 .duel-topbar{
   position:sticky;top:0;z-index:20;
@@ -469,8 +577,8 @@ pre.code-block{
   -webkit-tap-highlight-color:transparent;
 }
 .choice-btn:hover:not(:disabled){
-  border-color:rgba(122,162,247,.35);
-  background:rgba(29,53,87,.35);color:#eef4ff;
+  border-color:var(--hover-border,rgba(122,162,247,.35));
+  background:var(--hover,rgba(29,53,87,.35));color:#eef4ff;
 }
 .choice-btn:disabled{cursor:default;}
 .choice-btn.correct{background:rgba(0,100,70,.3);border-color:#4de8a0;color:#7fffd4;}
