@@ -352,18 +352,20 @@ function progressRowsHTML(v: DuoView): string {
     const cap = VISIBLE_QUESTIONS;
     const myAns  = Math.min(v.myAnswered,       cap);
     const oppAns = Math.min(v.opponentAnswered,  cap);
+    const myCorrect = Math.min(v.myCorrect, cap);
+    const oppCorrect = Math.min(v.opponentCorrect, cap);
     const myPct  = (myAns  / cap) * 100;
     const oppPct = (oppAns / cap) * 100;
     return `
       <div class="p-row">
         <span class="p-name me">${esc(short(v.myName, 14))}</span>
         <div class="p-track"><div class="p-fill me" style="width:${myPct}%"></div></div>
-        <span class="p-cnt">${v.myCorrect}✓ / ${v.myAnswered}</span>
+        <span class="p-cnt">${myCorrect}✓ / ${myAns}</span>
       </div>
       <div class="p-row">
         <span class="p-name opp">${esc(short(v.opponentName, 14))}</span>
         <div class="p-track"><div class="p-fill opp" style="width:${oppPct}%"></div></div>
-        <span class="p-cnt">${v.opponentCorrect}✓ / ${v.opponentAnswered}</span>
+        <span class="p-cnt">${oppCorrect}✓ / ${oppAns}</span>
       </div>`;
 }
 
@@ -436,11 +438,11 @@ function showResult(v: DuoView): void {
           <div class="score-table">
             <div class="score-row">
               <span class="sname" style="color:#fc315d">${esc(v.myName)}</span>
-              <span class="sval">${v.myCorrect} / ${displayTotal} correct</span>
+              <span class="sval">${Math.min(v.myCorrect, displayTotal)} / ${displayTotal} correct</span>
             </div>
             <div class="score-row">
               <span class="sname" style="color:#7dcfff">${esc(v.opponentName)}</span>
-              <span class="sval">${v.opponentCorrect} / ${displayTotal} correct</span>
+              <span class="sval">${Math.min(v.opponentCorrect, displayTotal)} / ${displayTotal} correct</span>
             </div>
           </div>
           <a href="/" class="btn btn-duel" style="text-decoration:none;text-align:center">← Back to Home</a>

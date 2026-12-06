@@ -202,6 +202,8 @@ interface FloatingGlyph {
     phase: number;
 }
 
+const QR_CODE_SIZE = 112 * 1.3;
+
 class MainScene extends Phaser.Scene {
     private slices: SliceGeometry[] = buildNonlinearSlices(ERAS);
     private wheelContainer!: Phaser.GameObjects.Container;
@@ -811,7 +813,7 @@ class MainScene extends Phaser.Scene {
     }
 
     private createQRPanels(): void {
-        const qrSize = 112;
+        const qrSize = QR_CODE_SIZE;
         const padH = 14;
         const padTop = 14;
         const textGap = 9;
@@ -928,7 +930,8 @@ class MainScene extends Phaser.Scene {
         this.streakText.setPosition(w / 2, isMobile ? 102 : 124);
 
         const maxWheelDiameter = Math.min(w * 0.84, h * 0.46);
-        const targetScale = Phaser.Math.Clamp(maxWheelDiameter / (this.wheelRadius * 2), 0.52, 1.3);
+        const targetScale = Phaser.Math.Clamp(maxWheelDiameter / (this.wheelRadius * 2), 0.52, 1.3)
+            * (isMobile ? 0.9 : 1);
 
         const wheelY = h * 0.44;
         this.wheelContainer.setPosition(w / 2, wheelY);
@@ -938,7 +941,7 @@ class MainScene extends Phaser.Scene {
         this.footerText.setPosition(w / 2, h - 20);
 
         // QR panels — centered in the gap between wheel edge and screen edge
-        const qrCardW = 112 + 14 * 2; // 140 — must match createQRPanels
+        const qrCardW = QR_CODE_SIZE + 14 * 2;
         const wheelEdgeX = (this.wheelRadius + 14) * targetScale;
         const qrCenterOffsetX = w / 4 + wheelEdgeX / 2;
         const qrLeftEdge = w / 2 - qrCenterOffsetX - qrCardW / 2;
