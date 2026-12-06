@@ -172,18 +172,18 @@ export async function getDuoMatch(matchId: number): Promise<DuoMatch> {
     return data as DuoMatch;
 }
 
+/**
+ * The match's questions in order, with `correct_answer` / `explanation`
+ * stripped server-side. Routed through the get-duo-questions edge function
+ * (not a direct `duo_match_questions` embed) so the browser can never read
+ * ahead — `submit_duo_answer` is the only thing that checks a duel answer.
+ */
 export async function getDuoQuestions(matchId: number): Promise<Question[]> {
-    const { data, error } = await supabase
-        .from("duo_match_questions")
-        .select(
-            "position, question:questions ( id, decade, language, question_text, code, answer_1, answer_2, answer_3, answer_4, correct_answer, explanation )",
-        )
-        .eq("match_id", matchId)
-        .order("position");
+    const { data, error } = await supabase.functions.invoke<{ questions: Question[] }>("get-duo-questions", {
+        body: { match_id: matchId },
+    });
     if (error) throw toDuoError(error);
-    return (
-        (data ?? []) as unknown as { position: number; question: Question }[]
-    ).map((row) => row.question);
+    return data?.questions ?? [];
 }
 
 export async function submitDuoAnswer(

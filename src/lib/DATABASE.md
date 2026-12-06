@@ -4,16 +4,17 @@
 
 ---
 
-## 1. The eight rules
+## 1. The nine rules
 
 1. **There is exactly one write: `supabase.rpc('submit_game', …)`, called once when a run ends.** It saves the game *and* the per-decade results in one transaction.
-2. **Never use `.insert()`, `.update()`, `.delete()` or `.upsert()`.** They fail by design with Postgres error `42501 permission denied`. Row Level Security plus revoked privileges allow the browser to read only. Don't "fix" this by adding policies or grants.
+2. **Never use `.insert()`, `.update()`, `.delete()` or `.upsert()`.** They fail by design with Postgres error `42501 permission denied`. Row Level Security plus revoked privileges allow the browser to read only — and, for `questions`, not even that (see rule 7). Don't "fix" this by adding policies or grants.
 3. **Collect answers in memory during the run.** Don't write to the database after each question.
 4. **Eras are identified by `decade`, a `smallint` like `1970`, `1980`, …** It's a number, not a string like `'1970s'`. Don't hardcode the list; read it from `eras`. Every decade the app's questions use must exist in `eras`.
 5. **Per-decade statistics are never saved separately.** The `era_stats` view computes them from the run results. Read the view; don't aggregate on the client.
 6. **The app uses only the anon/publishable key** through the existing `createClient` setup. Never put a `service_role`/secret key in frontend code, because it bypasses all security.
-7. **Questions live in the `questions` table.** Load them with `getQuestions()` and don't keep a hardcoded copy in the app. `correct_answer` is **1-based** (1–4), not a 0-based array index.
+7. **`questions` has no SELECT grant for `anon` or `authenticated` — the browser cannot read it directly, full stop.** All question data flows through three edge functions instead: `getQuestions()` (→ `get-questions`) lists questions *without* `correct_answer` or `explanation`; `checkAnswer()` (→ `check-answer`) is the only thing that ever returns them, and only after the player has picked an option (or timed out); `getDuoQuestions()` (→ `get-duo-questions`) is the duel-mode equivalent of `getQuestions()`. `correct_answer` is **1-based** (1–4), not a 0-based array index. Don't add a new `.from('questions').select(...)` anywhere — it fails with `42501`, and even if it didn't, that's exactly the leak this closes. See section 4a.
 8. **Duel mode needs an anonymous session.** Call `ensureGuest()` (which uses `supabase.auth.signInAnonymously()`) before any duel call. Every duel write goes through the duel RPCs. The server checks answers and decides the winner; the client never computes them.
+9. **Never trust a client-supplied "I got it right."** `checkAnswer()` and `submit_duo_answer` both re-derive `correct` server-side from the row the player answered; nothing the client sends is taken on faith.
 
 ---
 
@@ -40,6 +41,8 @@
 | `correct_answer` | `smallint` | **1–4**, the position of the correct option |
 | `language` | `text` | display name of the snippet's language (see below) |
 | `explanation` | `text`, nullable | why the answer is correct; show it after the player answers |
+
+**`anon` and `authenticated` have no SELECT grant on this table** (`supabase/migrations/20261206000000_lock_down_questions.sql`). Read it only through the edge functions in section 4a — never add a direct table or embedded-join read back in.
 
 The current content is 105 questions, 15 per decade, all in English. Each decade uses one language:
 
@@ -115,11 +118,15 @@ Duel functions (all `security definer`, callable only with a session, i.e. the `
 
 | object | anon (no session) | authenticated (incl. anonymous guests) |
 |---|---|---|
-| `eras`, `questions`, `game_era_results`, `leaderboard`, `era_stats`, `duo_era_results` | SELECT | SELECT |
+| `eras`, `game_era_results`, `leaderboard`, `era_stats`, `duo_era_results` | SELECT | SELECT |
+| `questions` | **denied** (no grant — see rule 7) | **denied** (no grant) |
 | `games` | SELECT (non-hidden rows only) | same |
 | `submit_game` | EXECUTE | EXECUTE |
 | `duo_queue`, `duo_matches`, `duo_match_questions`, `duo_answers` | — | SELECT (own rows / own matches only) |
 | `join_duo`, `leave_duo`, `submit_duo_answer`, `claim_duo_timeout` | — | EXECUTE |
+| edge function `get-questions` | invoke | invoke |
+| edge function `check-answer` | invoke | invoke |
+| edge function `get-duo-questions` | — | invoke (needs a session) |
 | everything else | denied | denied |
 
 Solo mode works with or without a session.
@@ -129,7 +136,7 @@ Solo mode works with or without a session.
 ## 3. Lifecycle of a run
 
 1. **Start:** call `getQuestions()` once. It returns all questions in a single small request. Pick the questions for the run the way the app already does; each question carries its `decade`. `getEras()` is available if the app needs the era labels.
-2. **During the run:** show `question_text`, `code` and the four options from `answersOf(q)`. When the player picks option number `chosen` (1–4), use `isCorrect(q, chosen)`, push `{ decade: q.decade, correct }` into an in-memory array, and show `q.explanation` if it isn't `null`.
+2. **During the run:** show `question_text`, `code` and the four options from `answersOf(q)`. When the player picks option number `chosen` (1–4), call `await checkAnswer(q.id, chosen)` — a round trip to the `check-answer` edge function, the only place `correct_answer` and `explanation` exist. Push `{ decade: q.decade, correct: result.correct }` into an in-memory array, highlight `result.correct_answer`, and show `result.explanation` if it isn't `null`. On a timeout, call `checkAnswer(q.id, null)` instead — `correct` comes back `false`, and you still get `correct_answer` / `explanation` to reveal.
 3. **End:** compute the score as the app already does, then call `saveRun(name, score, answers)`. It returns `{ game_id, rank, total_players }`.
 4. **Results screen:** show the rank. Optionally call `getGame(game_id)` to show the per-decade breakdown.
 5. **Leaderboard screen:** call `getLeaderboard()`, and optionally `subscribeToNewRuns()` to refresh it live.
@@ -139,7 +146,7 @@ Solo mode works with or without a session.
 
 ## 4. Reference implementation: solo (TypeScript)
 
-Put this in something like `src/lib/quizApi.ts` and **change the import on line 1 to point at the app's existing Supabase client.** It was type-checked with strict mode against supabase-js 2.120, with both an untyped client and a `createClient<Database>` client. It was also run against mocked server responses.
+This is what `src/lib/quizApi.ts` actually contains (as of the edge-function rewrite — section 4a). If you're pointing a new file at the app's Supabase client, **change the import on line 1 accordingly.** It was type-checked with strict mode against supabase-js 2.120, with both an untyped client and a `createClient<Database>` client.
 
 ```ts
 import { supabase } from './supabaseClient' // the app's existing, already-configured client
@@ -167,6 +174,8 @@ export type GameWithResults = {
 }
 export type NewRunRow = { id: number; player_name: string; score: number; hidden: boolean; created_at: string }
 export type AnswerNumber = 1 | 2 | 3 | 4
+// No `correct_answer` / `explanation` here — the browser only ever gets
+// those from checkAnswer(), after the player has committed to an answer.
 export type Question = {
   id: number
   decade: number
@@ -177,20 +186,21 @@ export type Question = {
   answer_2: string
   answer_3: string
   answer_4: string
-  correct_answer: AnswerNumber // 1-based position of the correct answer
-  explanation: string | null // shown after answering; may be missing
 }
+export type AnswerCheck = { correct: boolean; correct_answer: AnswerNumber; explanation: string | null }
 
 // ---------- Questions ----------
-/** All questions, ordered by decade then id. Pass a decade to get only that era. */
+/**
+ * All questions, ordered by decade then id. Pass a decade to get only that
+ * era. Calls the get-questions edge function — `questions` has no SELECT
+ * grant, so this is the only way to list them (section 4a).
+ */
 export async function getQuestions(decade?: number): Promise<Question[]> {
-  let query = supabase
-    .from('questions')
-    .select('id, decade, language, question_text, code, answer_1, answer_2, answer_3, answer_4, correct_answer, explanation')
-  if (decade !== undefined) query = query.eq('decade', decade)
-  const { data, error } = await query.order('decade').order('id')
+  const { data, error } = await supabase.functions.invoke<{ questions: Question[] }>('get-questions', {
+    body: decade !== undefined ? { decade } : {},
+  })
   if (error) throw error
-  return (data ?? []) as Question[]
+  return data?.questions ?? []
 }
 
 /** The four options in stored order: index i is answer number i + 1. */
@@ -198,8 +208,19 @@ export function answersOf(q: Question): [string, string, string, string] {
   return [q.answer_1, q.answer_2, q.answer_3, q.answer_4]
 }
 
-export function isCorrect(q: Question, chosen: AnswerNumber): boolean {
-  return chosen === q.correct_answer
+/**
+ * Server-checked answer for one question, via the check-answer edge
+ * function. Pass `chosen: null` on a timeout to reveal the correct answer
+ * without claiming the player picked anything. The only place
+ * `correct_answer` / `explanation` ever reach the browser.
+ */
+export async function checkAnswer(questionId: number, chosen: AnswerNumber | null): Promise<AnswerCheck> {
+  const { data, error } = await supabase.functions.invoke<AnswerCheck>('check-answer', {
+    body: { question_id: questionId, chosen },
+  })
+  if (error) throw error
+  if (!data) throw new Error('check-answer returned no data')
+  return data
 }
 
 // ---------- Saving a run ----------
@@ -316,9 +337,13 @@ const questions = await getQuestions()   // once, at startup
 
 const answers: Answer[] = []
 // when the player picks option `chosen` (1-4) for question `q`:
-const correct = isCorrect(q, chosen)
-answers.push({ decade: q.decade, correct })
-// then show q.explanation (if not null)
+const result = await checkAnswer(q.id, chosen)
+answers.push({ decade: q.decade, correct: result.correct })
+// highlight result.correct_answer, then show result.explanation (if not null)
+
+// on a timeout instead of a pick:
+// const result = await checkAnswer(q.id, null)
+// answers.push({ decade: q.decade, correct: false })
 
 // at the end of the run:
 try {
@@ -332,6 +357,32 @@ try {
   }
 }
 ```
+
+---
+
+## 4a. Edge functions: get-questions, check-answer, get-duo-questions
+
+These three are what makes rule 7 enforceable — `questions` has no SELECT grant for `anon`/`authenticated` (`supabase/migrations/20261206000000_lock_down_questions.sql`), so a direct `.from('questions')` read now fails with `42501`. Each function uses `ctx.supabaseAdmin` (the service-role client, auto-provisioned by the Edge Functions runtime — never put that key in frontend code) to read the full row, then hands back only the columns listed below. Source: `supabase/functions/<name>/index.ts`.
+
+**`get-questions`** — `auth: 'publishable'` (works with or without a session; solo mode doesn't need one).
+- Request body: `{ decade?: number }`. Omit `decade` (or send `{}`) for every question.
+- Response: `{ questions: Question[] }`, each question missing `correct_answer` and `explanation`.
+- Called by `getQuestions()` in `quizApi.ts`.
+
+**`check-answer`** — `auth: 'publishable'`. The only endpoint that ever returns `correct_answer` / `explanation`.
+- Request body: `{ question_id: number, chosen: 1 | 2 | 3 | 4 | null }`. `chosen: null` means "reveal the answer, I didn't pick anything" (used on a timeout); `correct` comes back `false`.
+- Response: `{ correct: boolean, correct_answer: 1 | 2 | 3 | 4, explanation: string | null }`.
+- `correct` is always re-derived from the database row; a client-supplied verdict is never trusted (rule 9).
+- Called by `checkAnswer()` in `quizApi.ts`, and a second time — for its `explanation` only, since `submitDuoAnswer` already supplies `correct` / `correct_answer` — by the duel screen after `submitDuoAnswer` resolves.
+- 400 on a malformed body, 404 if `question_id` doesn't exist.
+
+**`get-duo-questions`** — `auth: 'user'`. Requires a real session (`ensureGuest()`'s anonymous sign-in); there's no solo-style "no session" path, because duel mode never has one.
+- Request body: `{ match_id: number }`.
+- Response: `{ questions: Question[] }`, same shape and same missing columns as `get-questions`, in `position` order.
+- Checks the caller is one of that match's two players (`ctx.userClaims.id` against `duo_matches.player1_id` / `player2_id`) before returning anything — 403 otherwise, 404 if the match doesn't exist.
+- Called by `getDuoQuestions()` in `duoApi.ts`. `submit_duo_answer` (the Postgres RPC, unchanged) is still the only thing that actually scores a duel answer.
+
+All three are invoked with `supabase.functions.invoke('name', { body })`, which sends the same `apikey` / `Authorization` headers as every other call through the app's existing client — no separate setup needed.
 
 ---
 
@@ -358,11 +409,11 @@ try {
 
 ### Questions
 
-- **`correct_answer` is 1-based.** With `const opts = answersOf(q)`, the correct text is `opts[q.correct_answer - 1]`. If the app shuffles the options for display, keep track of each option's original number (1–4) and compare that number, not the on-screen position.
+- **`correct_answer` is 1-based, and it only exists in `checkAnswer()`'s response** (`AnswerCheck.correct_answer`) — never on the `Question` object itself. With `const opts = answersOf(q)`, the correct text is `opts[result.correct_answer - 1]`. If the app shuffles the options for display, keep track of each option's original number (1–4) and compare that number, not the on-screen position.
 - **`code` needs whitespace preserved.** It contains newlines and indentation (Pascal blocks, Python, Kotlin), so render it in `<pre><code>` or with CSS `white-space: pre`. It can contain characters like `$`, `\0`, `<` and `"`, so render it as text, never as HTML.
 - **`language` holds display names, not syntax-highlighter ids.** Map them in the app. For highlight.js: `Assembly (x86)` → `x86asm`, `Pascal` → `delphi`, `C` → `c`, `Java` → `java`, `Kotlin` → `kotlin`, `Python` → `python`, `Natural language` → `plaintext`. Fall back to `plaintext` for unknown values, because new languages can appear when the spreadsheet changes.
 - **`explanation` can be `null`.** Hide the explanation area in that case.
-- **The correct answers are public.** Anyone can read `correct_answer` with the browser's DevTools. That's accepted for a job-fair stand. Don't try to obfuscate it on the client; hiding it properly would need a server-side check (a new RPC), and that's a decision for the human.
+- **The correct answers are no longer public.** `public.questions` has no SELECT grant for `anon` or `authenticated` (`supabase/migrations/20261206000000_lock_down_questions.sql`), so `supabase.from('questions').select('*')` from the browser console now fails with `42501`. The only way to learn `correct_answer` is to answer (or time out on) that specific question through `checkAnswer()` — see section 4a. **Don't re-introduce a direct `questions` read** (including through a new embed/join) to "simplify" a feature; it will fail, and if the grant is ever restored it's exactly the leak this migration closed.
 - Don't assume exactly 15 questions per decade or ids 1–105. Admins can add or remove questions at any time.
 
 ---
@@ -378,7 +429,7 @@ Two guests compete on separate devices. Each presses **Duo** and types only a na
    - `status: 'matched'` → you were paired immediately; go to step 3 with `match_id`.
    - `status: 'waiting'` → show the waiting screen and call `waitForMatch(queue_id, { onMatched, onExpired })`. `onExpired` should call `joinDuo(name)` again automatically. For "Cancel", call `cancel()`; if it returns a `match_id`, you were paired at the last moment, so enter the match anyway.
 3. **Match:** `getDuoMatch(id)`, then `getDuoQuestions(id)`, then `subscribeToDuoMatch(id, onChange)`. Render the screen with `duoView(match, myUserId)`, which shows your progress and the opponent's.
-4. **Each answer:** `submitDuoAnswer(matchId, q.id, chosen)` returns `correct` and `correct_answer`; use them for the feedback and show `q.explanation`.
+4. **Each answer:** `submitDuoAnswer(matchId, q.id, chosen)` returns `correct` and `correct_answer` — the server already checked it; use them for the feedback. For the explanation text, make a second call, `checkAnswer(q.id, chosen)` (the same check-answer edge function solo mode uses — section 4a), and show its `explanation` if it isn't `null`. That second call is a convenience lookup on top of an already-decided answer, not a second source of truth: `submitDuoAnswer` is still what scores the duel.
 5. **After your last answer:** wait for the opponent. Their progress and the final result arrive through `subscribeToDuoMatch`. While waiting, call `claimDuoTimeout(matchId)` every ~10 s, so the match ends if the opponent walked away.
 6. **Result:** when `duoView(...).outcome` is `'won'`, `'lost'` or `'draw'`, show it, unsubscribe, and stop the timer.
 
@@ -552,19 +603,19 @@ export async function getDuoMatch(matchId: number): Promise<DuoMatch> {
   return data as DuoMatch
 }
 
-/** The match's questions in match order: one query through the duo_match_questions junction table. */
+/**
+ * The match's questions in order, via the get-duo-questions edge function —
+ * not a direct `duo_match_questions` embed, so `correct_answer` /
+ * `explanation` never reach the browser ahead of time (section 4a).
+ * Requires a session (ensureGuest()) and only serves that match's own two
+ * players.
+ */
 export async function getDuoQuestions(matchId: number): Promise<Question[]> {
-  const { data, error } = await supabase
-    .from('duo_match_questions')
-    .select(
-      'position, question:questions ( id, decade, language, question_text, code, answer_1, answer_2, answer_3, answer_4, correct_answer, explanation )'
-    )
-    .eq('match_id', matchId)
-    .order('position')
+  const { data, error } = await supabase.functions.invoke<{ questions: Question[] }>('get-duo-questions', {
+    body: { match_id: matchId },
+  })
   if (error) throw toDuoError(error)
-  // Many-to-one embed: PostgREST returns `question` as ONE object. An untyped client can't know that
-  // and types it as an array, hence the `unknown` step; the generated-types client infers it correctly.
-  return ((data ?? []) as unknown as { position: number; question: Question }[]).map((row) => row.question)
+  return data?.questions ?? []
 }
 
 /** The server checks the answer and returns the correct option. */
@@ -665,7 +716,7 @@ async function enterMatch(matchId: number) {
 
 - **The user id identifies the device (browser), not the person.** The anonymous session is stored in the browser and reused, so consecutive players on the same stand tablet share one user id. That's fine: names are stored per duel. A device can't duel itself, though, so test with two different browsers or devices. Don't sign out between players; every new sign-in creates another anonymous user.
 - **Anonymous sign-ins must be enabled** in the dashboard (Authentication → Sign In / Providers). Otherwise `ensureGuest()` fails with "Anonymous sign-ins are disabled".
-- **A duel's questions come in one query** through the junction table: `duo_match_questions` with the embedded `questions` row, ordered by `position`. In the result, `question` is **one object** (a many-to-one link), not an array. An untyped client types it as an array, which is why `getDuoQuestions` casts through `unknown`. With generated types it's inferred correctly.
+- **A duel's questions come from the `get-duo-questions` edge function**, not a direct `duo_match_questions` embed — that embed used to return `correct_answer` and `explanation` straight off the `questions` join, which is exactly the leak section 4a's migration closes. The function does its own authorization (only the match's two players, via `ctx.userClaims.id`) using the admin client, since `anon`/`authenticated` can't read `questions` directly either way.
 - **Use `correct_answer` from `submitDuoAnswer`** to highlight the right option. The server's check is what counts for the score.
 - **Retrying after a network error:** `submit_duo_answer` is a POST and isn't retried automatically. If you retry it yourself and get `23505` ("already answered"), the first attempt actually went through. Call `getDuoMatch` to resync and move on.
 - **Opponent progress is counters only.** Each player can read the opponent's `answered` and `correct` counts, but not which options they chose. Don't build UI that needs the opponent's choices.
@@ -702,6 +753,8 @@ truncate public.duo_matches restart identity cascade;
 ```
 
 **Setting up duel mode** (once): enable **Anonymous sign-ins** under Authentication → Sign In / Providers, then run `duo_schema.sql`. For a clean install, the order is `supabase_schema.sql` → `questions_import.sql` → `duo_schema.sql`. Anonymous guest users pile up under Authentication → Users. They're harmless and can be deleted there.
+
+**Locking down `questions`** (once): run `supabase/migrations/20261206000000_lock_down_questions.sql` — either `npx supabase db push` (the project is already linked; `supabase/.temp/project-ref` points at it) or paste its contents into the SQL editor. It revokes `anon`/`authenticated` SELECT on `questions`; after it runs, every question read must go through `get-questions`, `check-answer` or `get-duo-questions` (section 4a). This has to be applied by hand once — an AI assistant working on this repo has the publishable key only, never the DB password or service-role key, so it cannot run this migration itself. If you ever add a new table that needs client reads, follow the same pattern: revoke by default, then open a narrow edge function or `security definer` RPC instead of a blanket grant (section 8).
 
 **Older duel version.** The first version of the duel stored a match's questions in an array column, `duo_matches.question_ids`. `duo_migrate_to_junction.sql` replaces it with the `duo_match_questions` junction table. It runs once, in a single transaction, and deletes only duel data; solo games, questions, eras and the leaderboard are untouched. After it runs, the database matches `duo_schema.sql` exactly. **Don't write code against `question_ids`.** It no longer exists; use `getDuoQuestions(matchId)`.
 

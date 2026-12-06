@@ -3,6 +3,7 @@ import {
     submitDuoAnswer, subscribeToDuoMatch, claimDuoTimeout, duoView, DuoError,
 } from "./lib/duoApi.ts";
 import type { DuoView } from "./lib/duoApi.ts";
+import { checkAnswer } from "./lib/quizApi.ts";
 import type { Question, AnswerNumber } from "./lib/quizApi.ts";
 
 // ── state ──────────────────────────────────────────────────────────────────
@@ -304,11 +305,17 @@ async function handleAnswer(chosen: AnswerNumber, q: Question): Promise<void> {
         else if (idx === chosen && !result.correct) b.classList.add("wrong");
     });
 
-    if (q.explanation) {
-        const el = root().querySelector<HTMLElement>("#expl")!;
-        el.textContent = q.explanation;
-        el.classList.remove("hidden");
-    }
+    // submitDuoAnswer already decided correct/wrong server-side; this second
+    // call only fetches the explanation text (also server-checked, so it's
+    // never present in the question payload before the player answers).
+    try {
+        const { explanation } = await checkAnswer(q.id, chosen);
+        if (explanation) {
+            const el = root().querySelector<HTMLElement>("#expl")!;
+            el.textContent = explanation;
+            el.classList.remove("hidden");
+        }
+    } catch { /* explanation is a nice-to-have; ignore failures */ }
 
     setTimeout(() => { if (!matchFinished) advanceQuestion(); }, 1500);
 }

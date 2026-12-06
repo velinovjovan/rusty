@@ -1,5 +1,5 @@
 ﻿import "../style.css";
-import { getQuestions, answersOf, isCorrect } from "../lib/quizApi.ts";
+import { getQuestions, answersOf, checkAnswer } from "../lib/quizApi.ts";
 import type { Question, AnswerNumber } from "../lib/quizApi.ts";
 import { showGameOver } from "../gameover.ts";
 import { pushAnswer, clearAnswers } from "../lib/gameSession.ts";
@@ -417,7 +417,8 @@ void (async () => {
         return;
     }
     const opts = answersOf(q);
-    const correctIdx = q.correct_answer - 1;
+    let correctIdx = -1;
+    let explanation: string | null = null;
     const className = q.code.match(/(?:class|public class)\s+(\w+)/)?.[1] ?? "Test";
 
     const keys = ["A", "B", "C", "D"];
@@ -516,7 +517,7 @@ void (async () => {
             ovEyeb.textContent = "WRONG ANSWER";
             ovTitle.textContent = "Not quite.";
             ovTitle.className = "ov-title fail";
-            const expl = q.explanation ? `\n\n${q.explanation}` : "";
+            const expl = explanation ? `\n\n${explanation}` : "";
             ovMsg.textContent = `Your streak was: ${streak}\nCorrect answer: ${opts[correctIdx]}${expl}`;
             ovAction.textContent = "Start over →";
         }
@@ -545,12 +546,17 @@ void (async () => {
         document.getElementById("live-dot")?.classList.add("stopped");
     }
 
-    function handleTimeout(): void {
+    async function handleTimeout(): Promise<void> {
         if (answered) return;
         answered = true;
         pushAnswer(DECADE, false);
         stopTimer();
         buttons.forEach((b) => { b.disabled = true; });
+        try {
+            const result = await checkAnswer(q.id, null);
+            correctIdx = result.correct_answer - 1;
+            explanation = result.explanation;
+        } catch { /* best-effort reveal; ignore */ }
         buttons[correctIdx]?.classList.add("correct-choice");
         setTimeout(() => { showOverlay(false); }, 300);
     }
@@ -562,25 +568,37 @@ void (async () => {
             updateTimerDisplay(timeLeft);
             if (timeLeft <= 0) {
                 window.clearInterval(timerHandle);
-                handleTimeout();
+                void handleTimeout();
             }
         }, 1000);
     }
 
-    function handleChoice(idx: number): void {
+    async function handleChoice(idx: number): Promise<void> {
         if (answered) return;
         answered = true;
         stopTimer();
-        const correct = isCorrect(q, (idx + 1) as AnswerNumber);
-        pushAnswer(DECADE, correct);
         buttons.forEach((b) => { b.disabled = true; });
+        let correct: boolean;
+        try {
+            const result = await checkAnswer(q.id, (idx + 1) as AnswerNumber);
+            correct = result.correct;
+            correctIdx = result.correct_answer - 1;
+            explanation = result.explanation;
+        } catch {
+            answered = false;
+            buttons.forEach((b) => { b.disabled = false; });
+            timeLeft = TOTAL_TIME;
+            startTimer();
+            return;
+        }
+        pushAnswer(DECADE, correct);
         buttons[correctIdx]?.classList.add("correct-choice");
         if (!correct) buttons[idx]?.classList.add("wrong-choice");
         setTimeout(() => { showOverlay(correct); }, 1000);
     }
 
     buttons.forEach((btn, i) => {
-        btn.addEventListener("click", () => { handleChoice(i); });
+        btn.addEventListener("click", () => { void handleChoice(i); });
     });
 
     startTimer();
